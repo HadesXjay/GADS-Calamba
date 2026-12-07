@@ -8,33 +8,84 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email == "jayvimp@gmail.com";
     }
 
-    // Events: anyone can view them (they're posted publicly on the homepage
-    // and member dashboard). Only the admin can create/edit/delete.
+    function isActiveMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.status == "active";
+    }
+
+    function isText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    // Events are public. Only the admin can create/edit/delete.
     match /events/{eventId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Registrations: anyone can submit one (status must start as "pending").
-    // Only the admin can see the list, update status, or delete.
+    // Anyone can apply (status must start as "pending", with consent).
     match /registrations/{regId} {
-      allow create: if request.resource.data.status == "pending";
+      allow create: if request.resource.data.keys().hasOnly(
+          ["guardianName", "memberName", "relationship", "email", "phone", "address",
+           "notes", "authUid", "consent", "status", "createdAt"])
+        && request.resource.data.status == "pending"
+        && request.resource.data.consent == true
+        && isText(request.resource.data.guardianName, 200)
+        && isText(request.resource.data.memberName, 200)
+        && isText(request.resource.data.email, 200);
       allow read, update, delete: if isAdmin();
     }
 
-    // Members: each doc is keyed by the family's Firebase Auth UID.
-    // A family can read (only) their own record; only the admin can write.
+    // A family reads its own record and, while active, may change only its address.
     match /members/{uid} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
       allow write: if isAdmin();
+      allow update: if isActiveMember() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["address"])
+        && isText(request.resource.data.address, 500);
     }
 
-    // RSVPs: doc id is "{eventId}_{memberId}". A member can create/update
-    // only their own RSVP (memberId must match their own uid). Admin can
-    // read everything (for the tally) and delete if needed.
+    // Member RSVPs: doc id is "{eventId}_{memberId}". Active members only.
     match /rsvps/{rsvpId} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == resource.data.memberId);
-      allow create, update: if request.auth != null && request.auth.uid == request.resource.data.memberId;
+      allow create, update: if isActiveMember()
+        && request.resource.data.keys().hasOnly(["eventId", "memberId", "response", "respondedAt"])
+        && request.resource.data.memberId == request.auth.uid
+        && rsvpId == request.resource.data.eventId + "_" + request.auth.uid
+        && request.resource.data.response in ["yes", "no"];
+      allow delete: if isAdmin();
+    }
+
+    // Guest sign-ups: no account needed, but only for events marked public
+    // and not completed. Only the admin can see them.
+    match /guestRsvps/{guestId} {
+      allow create: if request.resource.data.keys().hasOnly(
+          ["eventId", "name", "phone", "partySize", "consent", "createdAt"])
+        && request.resource.data.eventId is string
+        && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.openToPublic == true
+        && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status != "completed"
+        && isText(request.resource.data.name, 100)
+        && isText(request.resource.data.phone, 30)
+        && request.resource.data.partySize is int
+        && request.resource.data.partySize >= 1
+        && request.resource.data.partySize <= 10
+        && request.resource.data.consent == true
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if isAdmin();
+    }
+
+    // Announcements: admin and active members only.
+    match /announcements/{id} {
+      allow read: if isAdmin() || isActiveMember();
+      allow write: if isAdmin();
+    }
+
+    // Event photos are shown on the public homepage. Stored in the document
+    // itself (compressed by the browser), so keep the size limit.
+    match /eventPhotos/{id} {
+      allow read: if true;
+      allow create, update: if isAdmin() && request.resource.data.url.size() <= 400000;
       allow delete: if isAdmin();
     }
   }

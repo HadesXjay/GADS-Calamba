@@ -198,6 +198,10 @@ img { max-width: 100%; }
 .link.small { font-size: 0.8rem; }
 .big-emoji { font-size: 2.4rem; margin-bottom: 6px; }
 
+.form-card label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 500; }
+.form-card label.check input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
+.event-card .btn { display: inline-block; text-align: center; margin-top: 8px; line-height: 20px; }
+
 /* ---------- contact ---------- */
 .contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
 .contact-card { background: var(--bg-soft-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; text-align: center; }
@@ -254,7 +258,8 @@ img { max-width: 100%; }
 /* ============ MOBILE BREAKPOINT ============ */
 @media (max-width: 780px) {
   .wrap { padding: 0 18px; }
-  .nav-links, .nav-actions { display: none; }
+  .nav-links, .nav-actions-public { display: none; }
+  .nav-actions-dash .welcome-name { display: none; }
   .mobile-menu-btn { display: flex; }
   .mobile-nav-panel { display: flex; }
 

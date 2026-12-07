@@ -45,7 +45,7 @@ That email+password is now the only way into `/admin` on the site.
 ## 3. Deploy the Firestore security rules
 
 These rules are what actually enforce privacy (they matter more than anything in the UI) — the rules
-say: anyone can submit a registration or read events, but member data and RSVPs are only readable
+say: anyone can submit a registration, join a public event, or read events, but member data and RSVPs are only readable
 by the admin or by the family member themselves.
 
 **Easiest way (no install needed):**
@@ -101,6 +101,11 @@ follow the DNS instructions Vercel gives you.
 
 ## How the security model works (read this before you launch)
 
+- **Guest sign-ups** can be submitted without an account, only for events marked "Open to the public";
+  only the admin can read them.
+- **Event photos** are public. The browser shrinks each one and saves it in Firestore, so Cloud Storage
+  (which needs the paid Blaze plan) is not used. The free Firestore allowance is limited (about 1 GiB stored
+  and a daily read quota), so upload selected photos, not whole albums.
 - **Events** are public — anyone can view them, only the admin can create/edit them.
 - **Registrations** (new applications) can be submitted by anyone, but only the admin can read the list.
 - **Members** (approved families) can only read their *own* record — not each other's.
@@ -111,8 +116,9 @@ follow the DNS instructions Vercel gives you.
   as that account.
 
 ### Known limitations to be aware of
-- The registration form has no spam protection (no CAPTCHA). If it becomes a problem, Firebase's
+- The registration and guest forms have no spam protection (no CAPTCHA). If it becomes a problem, Firebase's
   **App Check** feature can be added later to block bots.
+- Guest sign-ups don't check for duplicates or limit slots.
 - "Revoke" on a member sets their status to inactive so they lose access to the dashboard, but their
   login still technically exists. To fully delete it, remove them under
   **Authentication → Users** in the Firebase console.

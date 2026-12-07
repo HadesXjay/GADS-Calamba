@@ -11,10 +11,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, getDoc,
-  onSnapshot, query, where, serverTimestamp
+  onSnapshot, query, where, orderBy, limit, getDocs, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
 import {
-  getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject
+  getStorage, ref as storageRef, deleteObject
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-storage.js";
 
 import * as firebaseConfigModule from "./firebase-config.js";
@@ -74,11 +74,17 @@ let state = {
   modal: null,
   mobileNavOpen: false,
   announcements: [],
-  eventPhotos: []
+  eventPhotos: [],       // newest few, for the public gallery
+  allEventPhotos: [],    // admin-only
+  guestRsvps: [],        // admin-only, non-member sign-ups
+  eventId: null,         // event shown on the public event page
+  eventsLoaded: false,
+  joined: {}             // events this visitor signed up for in this tab
 };
 
 let unsubEvents = null, unsubRegs = null, unsubMembers = null, unsubMyRsvps = null,
-    unsubAllRsvps = null, unsubAnnouncements = null, unsubEventPhotos = null;
+    unsubAllRsvps = null, unsubAnnouncements = null, unsubEventPhotos = null,
+    unsubGuestRsvps = null, unsubAllPhotos = null;
 
 /* ---------------------------- utilities ---------------------------- */
 
@@ -162,8 +168,37 @@ function setNotice(kind, text, ms = 4000) {
   setNotice._t = setTimeout(() => { state.notice = null; render(); }, ms);
 }
 
+// An event whose date has passed counts as completed, even if nobody
+// changed its status by hand.
+function effectiveStatus(e) {
+  const n = new Date();
+  const today = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`;
+  return e.date && e.date < today ? "completed" : e.status;
+}
+
+function readHash() {
+  const [view, id] = location.hash.replace(/^#\/?/, "").split("/");
+  state.view = view || "home";
+  state.eventId = view === "event" ? id : null;
+}
+
+window.addEventListener("hashchange", () => {
+  readHash();
+  state.notice = null;
+  state.mobileNavOpen = false;
+  render();
+  window.scrollTo({ top: 0 });
+});
+
+function setView(view) {
+  state.view = view;
+  history.replaceState(null, "", "#/" + view);
+}
+
 function goto(view) {
   state.view = view;
+  state.eventId = null;
+  history.pushState(null, "", "#/" + view);
   state.notice = null;
   state.mobileNavOpen = false;
   render();
@@ -186,7 +221,7 @@ onAuthStateChanged(auth, async (user) => {
     state.currentMember = null;
     attachAdminOnlyListeners();
     attachAnnouncementsListener();
-    if (state.view === "home" || state.view === "adminLogin" || state.view === "login") state.view = "adminDashboard";
+    if (state.view === "home" || state.view === "adminLogin" || state.view === "login") setView("adminDashboard");
   } else {
     // a member account
     try {
@@ -195,7 +230,7 @@ onAuthStateChanged(auth, async (user) => {
         state.currentMember = { id: user.uid, ...snap.data() };
         attachMemberOnlyListeners(user.uid);
         attachAnnouncementsListener();
-        if (state.view === "home" || state.view === "login") state.view = "memberDashboard";
+        if (state.view === "home" || state.view === "login") setView("memberDashboard");
       } else {
         await signOut(auth);
         setNotice("error", "Your account isn't active. Please contact GADs.");
@@ -212,19 +247,22 @@ onAuthStateChanged(auth, async (user) => {
 
 function attachPublicListeners() {
   unsubEvents = onSnapshot(collection(db, "events"), (snap) => {
-    state.events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    state.events = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .map(e => ({ ...e, status: effectiveStatus(e) }));
+    state.eventsLoaded = true;
     render();
   }, (err) => console.error("events listener", err));
 
-  unsubEventPhotos = onSnapshot(collection(db, "eventPhotos"), (snap) => {
-    state.eventPhotos = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  // Photos are stored inside the documents, so only fetch what the gallery shows.
+  const latest = query(collection(db, "eventPhotos"), orderBy("createdAtMs", "desc"), limit(8));
+  unsubEventPhotos = onSnapshot(latest, (snap) => {
+    state.eventPhotos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     render();
   }, (err) => console.error("eventPhotos listener", err));
 }
 
 function eventPhotosFor(eventId) {
-  return state.eventPhotos.filter(p => p.eventId === eventId);
+  return state.allEventPhotos.filter(p => p.eventId === eventId);
 }
 
 function attachAdminOnlyListeners() {
@@ -242,13 +280,27 @@ function attachAdminOnlyListeners() {
     state.allRsvps = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     render();
   }, (err) => console.error("rsvps listener", err));
+
+  unsubGuestRsvps = onSnapshot(collection(db, "guestRsvps"), (snap) => {
+    state.guestRsvps = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    render();
+  }, (err) => console.error("guest rsvps listener", err));
+
+  unsubAllPhotos = onSnapshot(collection(db, "eventPhotos"), (snap) => {
+    state.allEventPhotos = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    render();
+  }, (err) => console.error("all photos listener", err));
 }
 
 function detachAdminOnlyListeners() {
   if (unsubRegs) { unsubRegs(); unsubRegs = null; }
   if (unsubMembers) { unsubMembers(); unsubMembers = null; }
   if (unsubAllRsvps) { unsubAllRsvps(); unsubAllRsvps = null; }
+  if (unsubGuestRsvps) { unsubGuestRsvps(); unsubGuestRsvps = null; }
+  if (unsubAllPhotos) { unsubAllPhotos(); unsubAllPhotos = null; }
   state.registrations = []; state.members = []; state.allRsvps = [];
+  state.guestRsvps = []; state.allEventPhotos = [];
 }
 
 function attachMemberOnlyListeners(uid) {
@@ -298,6 +350,10 @@ async function submitRegistration(form) {
     setNotice("error", "Please fill in all required fields.");
     return;
   }
+  if (!fd.get("consent")) {
+    setNotice("error", "Please agree to the privacy notice.");
+    return;
+  }
   if (password.length < 6) {
     setNotice("error", "Password must be at least 6 characters.");
     return;
@@ -318,23 +374,33 @@ async function submitRegistration(form) {
     authUid = cred.user.uid;
     await signOut(secondaryAuth);
   } catch (e) {
-    await deleteApp(secondaryApp);
+    // A declined or deleted family still has a login. If they know its
+    // password, let them apply again with it.
     if (e.code === "auth/email-already-in-use") {
-      setNotice("error", "That email already has an account. Try logging in, or use a different email.");
+      try {
+        const cred = await signInWithEmailAndPassword(secondaryAuth, email, password);
+        authUid = cred.user.uid;
+        await signOut(secondaryAuth);
+      } catch (_) { /* wrong password: fall through to the message below */ }
+    }
+    if (authUid) {
+      // reuse the existing login
+    } else if (e.code === "auth/email-already-in-use") {
+      setNotice("error", "That email already has an account. Log in, or enter that account's password to apply again.");
     } else if (e.code === "auth/weak-password") {
       setNotice("error", "Please choose a stronger password (at least 6 characters).");
     } else {
       console.error(e);
       setNotice("error", "Something went wrong submitting your registration. Please try again.");
     }
-    return;
+    if (!authUid) { await deleteApp(secondaryApp); return; }
   }
   await deleteApp(secondaryApp);
 
   try {
     await addDoc(collection(db, "registrations"), {
       guardianName, memberName, relationship, email, phone, address, notes, authUid,
-      status: "pending", createdAt: serverTimestamp()
+      consent: true, status: "pending", createdAt: serverTimestamp()
     });
     goto("registerSuccess");
   } catch (e) {
@@ -497,6 +563,7 @@ async function createOrUpdateEvent(form) {
   const date = fd.get("date");
   const time = fd.get("time");
   const location = fd.get("location").trim();
+  const openToPublic = !!fd.get("openToPublic");
 
   if (!title || !date || !location) {
     setNotice("error", "Please fill in the title, date, and location.");
@@ -504,17 +571,17 @@ async function createOrUpdateEvent(form) {
   }
   try {
     if (state.editingEventId) {
-      await updateDoc(doc(db, "events", state.editingEventId), { title, description, date, time, location });
+      await updateDoc(doc(db, "events", state.editingEventId), { title, description, date, time, location, openToPublic });
+      discardForm("event-form");
       state.editingEventId = null;
       setNotice("success", "Event updated.");
     } else {
       await addDoc(collection(db, "events"), {
-        title, description, date, time, location, status: "upcoming", createdAt: serverTimestamp()
+        title, description, date, time, location, openToPublic, status: "upcoming", createdAt: serverTimestamp()
       });
+      discardForm("event-form");
       setNotice("success", "Event created.");
     }
-    render();
-    form.reset();
   } catch (e) { console.error(e); setNotice("error", "Couldn't save the event — try again."); }
 }
 
@@ -532,29 +599,61 @@ async function setEventStatus(id, status) {
 }
 
 async function deleteEvent(id) {
-  try { await deleteDoc(doc(db, "events", id)); setNotice("success", "Event deleted."); }
+  try {
+    // Remove the event together with its sign-ups and photos.
+    const refs = [];
+    for (const name of ["rsvps", "guestRsvps", "eventPhotos"]) {
+      const snap = await getDocs(query(collection(db, name), where("eventId", "==", id)));
+      snap.docs.forEach(d => refs.push(d.ref));
+    }
+    refs.push(doc(db, "events", id));
+    for (let i = 0; i < refs.length; i += 20) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 20).forEach(r => batch.delete(r));
+      await batch.commit();
+    }
+    setNotice("success", "Event deleted.");
+  }
   catch (e) { console.error(e); setNotice("error", "Couldn't delete — try again."); }
 }
 
 /* ---------------------------- actions: event photos ---------------------------- */
 
+// Photos are shrunk in the browser and saved straight into Firestore, so no
+// paid Cloud Storage plan is needed. Keep this below the limit in firestore.rules.
+const MAX_PHOTO_CHARS = 350000;
+
+async function compressImage(file) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const canvas = document.createElement("canvas");
+  for (let side = 1280; side >= 480; side -= 160) {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", 0.75);
+    if (url.length <= MAX_PHOTO_CHARS) return url;
+  }
+  throw new Error("Could not shrink image enough");
+}
+
 async function uploadEventPhoto(eventId, file) {
   if (!file) return;
   if (!file.type.startsWith("image/")) { setNotice("error", "Please choose an image file."); return; }
-  if (file.size > 8 * 1024 * 1024) { setNotice("error", "Image is too large (max 8MB)."); return; }
+  if (file.size > 20 * 1024 * 1024) { setNotice("error", "Image is too large (max 20MB)."); return; }
   try {
     setNotice("success", "Uploading photo…", 2000);
-    const path = `event-photos/${eventId}/${Date.now()}-${file.name}`;
-    const fileRef = storageRef(storage, path);
-    await uploadBytes(fileRef, file);
-    const url = await getDownloadURL(fileRef);
+    const url = await compressImage(file);
     await addDoc(collection(db, "eventPhotos"), {
-      eventId, url, storagePath: path, createdAt: serverTimestamp(), createdAtMs: Date.now()
+      eventId, url, createdAt: serverTimestamp(), createdAtMs: Date.now()
     });
     setNotice("success", "Photo uploaded.");
   } catch (e) {
     console.error(e);
-    setNotice("error", "Couldn't upload the photo — try again.");
+    setNotice("error", "Couldn't upload the photo — try a JPG or PNG.");
   }
 }
 
@@ -579,8 +678,8 @@ async function createAnnouncement(form) {
     await addDoc(collection(db, "announcements"), {
       title, body, createdAt: serverTimestamp(), createdAtMs: Date.now()
     });
+    discardForm("announcement-form");
     setNotice("success", "Announcement posted.");
-    form.reset();
   } catch (e) { console.error(e); setNotice("error", "Couldn't post — try again."); }
 }
 
@@ -614,6 +713,90 @@ function rsvpCounts(eventId) {
   return { yes: list.filter(r => r.response === "yes").length, no: list.filter(r => r.response === "no").length, list };
 }
 
+/* ---------------------------- actions: guest sign-up ---------------------------- */
+
+let joining = false;
+async function submitGuestRsvp(form) {
+  const eventId = state.eventId;
+  const fd = new FormData(form);
+  const name = fd.get("name").trim();
+  const phone = fd.get("phone").trim();
+  const partySize = Number(fd.get("partySize"));
+  if (!name || !phone || !Number.isInteger(partySize) || partySize < 1 || partySize > 10) {
+    setNotice("error", "Please give your name, mobile number, and 1 to 10 people.");
+    return;
+  }
+  if (!fd.get("consent")) { setNotice("error", "Please agree to the privacy notice."); return; }
+  if (joining) return;
+  joining = true;
+  try {
+    await addDoc(collection(db, "guestRsvps"), {
+      eventId, name, phone, partySize, consent: true, createdAt: serverTimestamp()
+    });
+    state.joined[eventId] = true;
+    render();
+  } catch (e) { console.error(e); setNotice("error", "Couldn't sign you up — please try again."); }
+  finally { joining = false; }
+}
+
+async function deleteGuest(id) {
+  try { await deleteDoc(doc(db, "guestRsvps", id)); setNotice("success", "Guest removed."); }
+  catch (e) { console.error(e); setNotice("error", "Couldn't remove — try again."); }
+}
+
+function renderEvent() {
+  const e = state.events.find(ev => ev.id === state.eventId);
+  let join = "";
+  if (e) {
+    if (e.status === "completed") join = `<p class="fine-print">This event has ended.</p>`;
+    else if (state.currentMember) join = `<p><a class="link" href="#/memberDashboard">RSVP from your dashboard</a></p>`;
+    else if (!e.openToPublic) join = `<p>This event is for registered families. <a class="link" href="#/login">Log in to RSVP</a>.</p>`;
+    else if (state.joined[e.id]) join = `<div class="rsvp-status rsvp-yes">✅ You're on the list. See you there!</div>`;
+    else join = `
+      <form id="guest-form" data-key="${e.id}" class="card form-card">
+        <h3>Join this event</h3>
+        <label>Your full name *<input name="name" required maxlength="100" autocomplete="name" /></label>
+        <label>Mobile number *<input type="tel" name="phone" required maxlength="30" autocomplete="tel" /></label>
+        <label>How many people, including you? *<input type="number" name="partySize" min="1" max="10" value="1" required /></label>
+        <label class="check"><input type="checkbox" name="consent" required /> <span>I agree to the <a class="link" href="#/privacy" target="_blank">privacy notice</a>.</span></label>
+        <button type="submit" class="btn btn-primary btn-lg full-width">Count me in</button>
+      </form>`;
+  }
+  return `
+  ${navBar("event")}
+  <main>
+    <section class="section narrow-section">
+      <div class="wrap wrap-narrow">
+        ${e ? `${publicEventCard(e, false)}${join}`
+            : `<p class="empty">${state.eventsLoaded ? "That event isn't available." : "Loading event…"}</p>`}
+      </div>
+    </section>
+  </main>
+  ${footer()}`;
+}
+
+function renderPrivacy() {
+  return `
+  ${navBar("privacy")}
+  <main>
+    <section class="section narrow-section">
+      <div class="wrap wrap-narrow">
+        <h1>Privacy notice</h1>
+        <p>Gentle Angels Down Syndrome of Calamba (GADs) collects only what you type into our forms.</p>
+        <h3>What we collect</h3>
+        <p>Family registration: names, relationship, email, phone, address, any notes you add, and that a family member has Down syndrome.
+        Event sign-up: your name, mobile number, and how many people are coming.</p>
+        <h3>Why, and who sees it</h3>
+        <p>To review registrations, organize events, and contact you. Only GADs organizers can see it. It is stored with Google Firebase.</p>
+        <h3>Your rights</h3>
+        <p>Under the Data Privacy Act of 2012 you may ask to see, correct, or delete your information.
+        Use the details on our <a class="link" href="#/contact">Contact page</a>.</p>
+      </div>
+    </section>
+  </main>
+  ${footer()}`;
+}
+
 /* ---------------------------- rendering ---------------------------- */
 
 function statusPill(status) {
@@ -631,17 +814,17 @@ function navBar(active) {
   return `
   <header class="site-header">
     <div class="wrap nav-inner">
-      <div class="brand" data-nav="home">
+      <a class="brand" href="#/home" data-nav="home">
         <img src="${LOGO_SRC}" alt="GADs logo" class="brand-logo" />
         <div class="brand-text">
           <span class="brand-title">Gentle Angels</span>
           <span class="brand-sub">Down Syndrome of Calamba</span>
         </div>
-      </div>
+      </a>
       <nav class="nav-links">
-        <a data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
-        <a data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
-        <a data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
+        <a href="#/home" data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
+        <a href="#/about" data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
+        <a href="#/contact" data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
       </nav>
       <div class="nav-actions nav-actions-public">
         <button class="btn btn-ghost" data-nav="login">Member Login</button>
@@ -652,10 +835,10 @@ function navBar(active) {
       </button>
     </div>
     <div class="mobile-nav-panel ${state.mobileNavOpen ? 'open' : ''}">
-      <a data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
-      <a data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
-      <a data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
-      <a data-nav="login" class="${active === 'login' ? 'active' : ''}">Member Login</a>
+      <a href="#/home" data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
+      <a href="#/about" data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
+      <a href="#/contact" data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
+      <a href="#/login" data-nav="login" class="${active === 'login' ? 'active' : ''}">Member Login</a>
       <button class="btn btn-primary full-width" data-nav="register">Register</button>
     </div>
   </header>`;
@@ -716,7 +899,7 @@ function renderHome() {
           <div><span class="eyebrow">What's coming up</span><h2>Upcoming events</h2></div>
           <button class="btn btn-ghost" data-nav="login">Members, log in to RSVP →</button>
         </div>
-        ${upcoming.length ? `<div class="event-grid">${upcoming.map(publicEventCard).join("")}</div>` : `<p class="empty">No events posted yet — check back soon.</p>`}
+        ${upcoming.length ? `<div class="event-grid">${upcoming.map(e => publicEventCard(e)).join("")}</div>` : `<p class="empty">No events posted yet — check back soon.</p>`}
       </div>
     </section>
 
@@ -741,7 +924,7 @@ function renderHome() {
   ${footer()}`;
 }
 
-function publicEventCard(e) {
+function publicEventCard(e, withLink) {
   return `
   <div class="event-card">
     <div class="event-date">
@@ -750,6 +933,7 @@ function publicEventCard(e) {
       <p class="event-meta">📅 ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
       <p class="event-meta">📍 ${escapeHtml(e.location)}</p>
       ${e.description ? `<p class="event-desc">${escapeHtml(e.description)}</p>` : ""}
+      ${withLink !== false ? `<a class="${e.openToPublic ? "btn btn-primary btn-sm" : "link small"}" href="#/event/${e.id}">${e.openToPublic ? "Join this event" : "View event"}</a>` : ""}
     </div>
   </div>`;
 }
@@ -809,10 +993,11 @@ function footer() {
         <span class="brand-title small">Gentle Angels Down Syndrome of Calamba</span>
       </div>
       <div class="footer-links">
-        <a data-nav="about">About</a>
-        <a data-nav="contact">Contact</a>
-        <a data-nav="login">Member Login</a>
-        <a data-nav="adminLogin" class="footer-admin">Admin</a>
+        <a href="#/about" data-nav="about">About</a>
+        <a href="#/contact" data-nav="contact">Contact</a>
+        <a href="#/login" data-nav="login">Member Login</a>
+        <a href="#/privacy" data-nav="privacy">Privacy</a>
+        <a href="#/adminLogin" data-nav="adminLogin" class="footer-admin">Admin</a>
       </div>
     </div>
   </footer>`;
@@ -843,6 +1028,7 @@ function renderRegister() {
           </div>
           <p class="fine-print">At least 6 characters. You'll use this to log in once you're approved.</p>
           <label>Anything you'd like us to know<textarea name="notes" rows="3"></textarea></label>
+          <label class="check"><input type="checkbox" name="consent" required /> <span>I agree to the <a class="link" href="#/privacy" target="_blank">privacy notice</a>, including GADs keeping information about my family member with Down syndrome.</span></label>
           <button type="submit" class="btn btn-primary btn-lg full-width">Submit registration</button>
         </form>
       </div>
@@ -883,7 +1069,7 @@ function renderLogin() {
           <button type="submit" class="btn btn-primary btn-lg full-width">Log in</button>
         </form>
         <p class="fine-print center"><button class="link small" id="forgot-btn" type="button">Forgot your password?</button></p>
-        <p class="fine-print center">Not registered yet? <a data-nav="register" class="link">Register here</a>.</p>
+        <p class="fine-print center">Not registered yet? <a href="#/register" data-nav="register" class="link">Register here</a>.</p>
       </div>
     </section>
   </main>
@@ -936,6 +1122,7 @@ function renderMemberDashboard() {
              </div>`
           : `<button class="btn btn-primary full-width" data-rsvp-open="${e.id}" data-rsvp-title="${escapeHtml(e.title)}">Will you join?</button>`}
         <button class="link small ics-link" data-ics="${e.id}">📅 Add to Calendar</button>
+        <a class="link small" href="#/event/${e.id}">Event link</a>
       ` : `<p class="fine-print">This event has ended.</p>`}
     </div>`;
   };
@@ -1001,7 +1188,7 @@ function renderMemberDashboard() {
       <div class="brand" data-nav="home"><img src="${LOGO_SRC}" class="brand-logo" alt="GADs logo"/>
         <div class="brand-text"><span class="brand-title">Gentle Angels</span><span class="brand-sub">Member Dashboard</span></div>
       </div>
-      <div class="nav-actions">
+      <div class="nav-actions nav-actions-dash">
         <span class="welcome-name">Hi, ${escapeHtml(m.guardianName.split(" ")[0])} 👋</span>
         <button class="btn btn-ghost" data-logout="1">Log out</button>
       </div>
@@ -1117,7 +1304,7 @@ function renderAdminDashboard() {
     body = `
       <div id="event-form-anchor" class="card form-card event-form">
         <h3>${editing ? "Edit event" : "Create a new event"}</h3>
-        <form id="event-form">
+        <form id="event-form" data-key="${editing ? editing.id : "new"}">
           <label>Title *<input name="title" required value="${editing ? escapeHtml(editing.title) : ""}" /></label>
           <div class="two-col">
             <label>Date *<input type="date" name="date" required value="${editing ? editing.date : ""}" /></label>
@@ -1125,6 +1312,7 @@ function renderAdminDashboard() {
           </div>
           <label>Location *<input name="location" required value="${editing ? escapeHtml(editing.location) : ""}" /></label>
           <label>Description<textarea name="description" rows="3">${editing ? escapeHtml(editing.description||"") : ""}</textarea></label>
+          <label class="check"><input type="checkbox" name="openToPublic" ${editing?.openToPublic ? "checked" : ""} /> <span>Open to the public (people without an account can join)</span></label>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">${editing ? "Save changes" : "Create event"}</button>
             ${editing ? `<button type="button" class="btn btn-outline" data-cancel-edit="1">Cancel</button>` : ""}
@@ -1137,14 +1325,19 @@ function renderAdminDashboard() {
         const c = rsvpCounts(e.id);
         const attendees = c.list.filter(r => r.response === "yes")
           .map(r => state.members.find(m => m.id === r.memberId)?.memberName || "—");
+        const guests = state.guestRsvps.filter(g => g.eventId === e.id);
+        const guestTotal = guests.reduce((n, g) => n + (g.partySize || 1), 0);
         return `
         <div class="admin-event-row">
           <div class="admin-event-info">
-            <div class="event-top">${statusPill(e.status)}</div>
+            <div class="event-top">${statusPill(e.status)}${e.openToPublic ? ` <span class="pill pill-ongoing">Public</span>` : ""}</div>
             <h4>${escapeHtml(e.title)}</h4>
             <p class="event-meta">📅 ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""} &nbsp;·&nbsp; 📍 ${escapeHtml(e.location)}</p>
             <p class="rsvp-tally">✅ ${c.yes} going &nbsp; ❎ ${c.no} not going</p>
             ${attendees.length ? `<p class="fine-print">Going: ${attendees.map(escapeHtml).join(", ")}</p>` : ""}
+            ${e.openToPublic || guests.length ? `<p class="rsvp-tally">👥 ${guestTotal} guest${guestTotal === 1 ? "" : "s"}</p>` : ""}
+            ${guests.map(g => `<p class="fine-print">${escapeHtml(g.name)} · ${escapeHtml(g.phone)} · ${Number(g.partySize)} coming <button class="link small" data-delete-guest="${g.id}">Remove</button></p>`).join("")}
+            <p><a class="link small" href="#/event/${e.id}">Event link (open, then copy the address to share)</a></p>
           </div>
           <div class="admin-event-actions">
             <select data-status-select="${e.id}">
@@ -1203,7 +1396,7 @@ function renderAdminDashboard() {
       <div class="brand" data-nav="home"><img src="${LOGO_SRC}" class="brand-logo" alt="GADs logo"/>
         <div class="brand-text"><span class="brand-title">Gentle Angels</span><span class="brand-sub">Admin Panel</span></div>
       </div>
-      <div class="nav-actions"><button class="btn btn-ghost" data-logout="1">Log out</button></div>
+      <div class="nav-actions nav-actions-dash"><button class="btn btn-ghost" data-logout="1">Log out</button></div>
     </div>
   </header>
   <main>
@@ -1240,6 +1433,44 @@ function wingDivider() {
 
 /* ---------------------------- main render + events ---------------------------- */
 
+// render() rebuilds the whole page, so remember what the visitor has typed
+// and put it back afterwards.
+function formId(f) { return f.id + ":" + (f.dataset.key || ""); }
+
+function discardForm(id) {
+  const f = document.getElementById(id);
+  if (f) f.dataset.discard = "1";
+}
+
+function captureForms(root) {
+  const saved = {};
+  root.querySelectorAll("form[id]:not([data-discard])").forEach(f => {
+    saved[formId(f)] = [...f.elements].filter(i => i.name && i.type !== "file").map(i => ({
+      name: i.name, value: i.value, checked: i.checked,
+      changed: i.type === "checkbox" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue,
+      focused: i === document.activeElement, start: i.selectionStart, end: i.selectionEnd
+    }));
+  });
+  return saved;
+}
+
+function restoreForms(root, saved) {
+  root.querySelectorAll("form[id]").forEach(f => {
+    (saved[formId(f)] || []).forEach(v => {
+      const input = f.elements[v.name];
+      if (!input) return;
+      if (v.changed) {
+        if (input.type === "checkbox") input.checked = v.checked;
+        else input.value = v.value;
+      }
+      if (v.focused) {
+        input.focus({ preventScroll: true });
+        if (v.start != null) input.setSelectionRange(v.start, v.end);
+      }
+    });
+  });
+}
+
 function render() {
   const el = document.getElementById("app");
   if (state.booting || !state.authChecked) {
@@ -1248,6 +1479,8 @@ function render() {
   }
   let html = noticeBanner();
   switch (state.view) {
+    case "event": html += renderEvent(); break;
+    case "privacy": html += renderPrivacy(); break;
     case "about": html += renderAbout(); break;
     case "contact": html += renderContact(); break;
     case "register": html += renderRegister(); break;
@@ -1258,7 +1491,9 @@ function render() {
     case "adminDashboard": html += state.isAdmin ? renderAdminDashboard() : renderAdminLogin(); break;
     default: html += renderHome();
   }
+  const saved = captureForms(el);
   el.innerHTML = html;
+  restoreForms(el, saved);
 }
 
 document.addEventListener("click", (ev) => {
@@ -1266,7 +1501,18 @@ document.addEventListener("click", (ev) => {
   if (mobileToggle) { state.mobileNavOpen = !state.mobileNavOpen; render(); return; }
 
   const nav = ev.target.closest("[data-nav]");
-  if (nav) { goto(nav.getAttribute("data-nav")); return; }
+  if (nav) {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; // let "open in new tab" work
+    ev.preventDefault();
+    goto(nav.getAttribute("data-nav"));
+    return;
+  }
+
+  const delGuest = ev.target.closest("[data-delete-guest]");
+  if (delGuest) {
+    if (confirm("Remove this guest?")) deleteGuest(delGuest.getAttribute("data-delete-guest"));
+    return;
+  }
 
   if (ev.target.closest("[data-logout]")) { logout(); return; }
 
@@ -1370,6 +1616,7 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   if (ev.target.id === "register-form") submitRegistration(ev.target);
+  if (ev.target.id === "guest-form") submitGuestRsvp(ev.target);
   if (ev.target.id === "login-form") {
     const fd = new FormData(ev.target);
     memberLogin(fd.get("email"), fd.get("password"));
@@ -1386,6 +1633,7 @@ document.addEventListener("submit", (ev) => {
   }
 });
 
+readHash();
 attachPublicListeners();
 render();
 
