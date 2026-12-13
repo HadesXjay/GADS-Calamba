@@ -812,7 +812,13 @@ function statusPill(status) {
   return `<span class="pill ${cls}">${label}</span>`;
 }
 
+// Where a signed-in person's "dashboard" lives (null when signed out).
+function dashView() {
+  return state.isAdmin ? "adminDashboard" : state.currentMember ? "memberDashboard" : null;
+}
+
 function navBar(active) {
+  const dash = dashView();
   return `
   <header class="site-header">
     <div class="wrap nav-inner">
@@ -829,8 +835,11 @@ function navBar(active) {
         <a href="#/contact" data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
       </nav>
       <div class="nav-actions nav-actions-public">
-        <button class="btn btn-ghost" data-nav="login">Member Login</button>
-        <button class="btn btn-primary" data-nav="register">Register</button>
+        ${dash
+          ? `<button class="btn btn-ghost" data-logout="1">Log out</button>
+             <button class="btn btn-primary" data-nav="${dash}">My dashboard</button>`
+          : `<button class="btn btn-ghost" data-nav="login">Member Login</button>
+             <button class="btn btn-primary" data-nav="register">Register</button>`}
       </div>
       <button class="mobile-menu-btn" data-mobile-toggle="1" aria-label="Menu">
         <span></span><span></span><span></span>
@@ -840,8 +849,11 @@ function navBar(active) {
       <a href="#/home" data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
       <a href="#/about" data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
       <a href="#/contact" data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
-      <a href="#/login" data-nav="login" class="${active === 'login' ? 'active' : ''}">Member Login</a>
-      <button class="btn btn-primary full-width" data-nav="register">Register</button>
+      ${dash
+        ? `<a href="#/${dash}" data-nav="${dash}">My dashboard</a>
+           <button class="btn btn-primary full-width" data-logout="1">Log out</button>`
+        : `<a href="#/login" data-nav="login" class="${active === 'login' ? 'active' : ''}">Member Login</a>
+           <button class="btn btn-primary full-width" data-nav="register">Register</button>`}
     </div>
   </header>`;
 }
@@ -900,7 +912,7 @@ function renderHome() {
       <div class="wrap">
         <div class="section-head">
           <div><span class="eyebrow">What's coming up</span><h2>Upcoming events</h2></div>
-          <button class="btn btn-ghost" data-nav="login">Members, log in to RSVP →</button>
+          <button class="btn btn-ghost" data-nav="${dashView() || 'login'}">${dashView() ? "Open your dashboard →" : "Members, log in to RSVP →"}</button>
         </div>
         ${upcoming.length ? `<div class="event-grid">${upcoming.map(e => publicEventCard(e)).join("")}</div>` : `<p class="empty">No events posted yet — check back soon.</p>`}
       </div>
@@ -998,7 +1010,7 @@ function footer() {
       <div class="footer-links">
         <a href="#/about" data-nav="about">About</a>
         <a href="#/contact" data-nav="contact">Contact</a>
-        <a href="#/login" data-nav="login">Member Login</a>
+        <a href="#/${dashView() || 'login'}" data-nav="${dashView() || 'login'}">${dashView() ? "My dashboard" : "Member Login"}</a>
         <a href="#/privacy" data-nav="privacy">Privacy</a>
         <a href="#/adminLogin" data-nav="adminLogin" class="footer-admin">Admin</a>
       </div>
@@ -1488,8 +1500,11 @@ function render() {
     case "contact": html += renderContact(); break;
     case "register": html += renderRegister(); break;
     case "registerSuccess": html += renderRegisterSuccess(); break;
-    case "login": html += renderLogin(); break;
-    case "adminLogin": html += renderAdminLogin(); break;
+    case "login":
+    case "adminLogin":
+      html += state.isAdmin ? renderAdminDashboard() : state.currentMember ? renderMemberDashboard()
+        : state.view === "login" ? renderLogin() : renderAdminLogin();
+      break;
     case "memberDashboard": html += state.currentMember ? renderMemberDashboard() : renderLogin(); break;
     case "adminDashboard": html += state.isAdmin ? renderAdminDashboard() : renderAdminLogin(); break;
     default: html += renderHome();

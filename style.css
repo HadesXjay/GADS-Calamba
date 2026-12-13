@@ -337,7 +337,7 @@ body.scrolled .site-header { box-shadow: 0 8px 24px rgba(27,58,99,.10); backgrou
 .hero-full .hero-copy > :nth-child(3) { --d: .4s; }
 .hero-full .hero-copy > :nth-child(4) { --d: .55s; }
 @keyframes rise { from { opacity: 0; transform: translateY(34px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
-.hl { background: linear-gradient(transparent 62%, rgba(244,185,66,.7) 62%); -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 2px; }
+.hl { text-decoration: underline; text-decoration-color: var(--yellow); text-decoration-thickness: .1em; text-underline-offset: .14em; text-decoration-skip-ink: none; }
 .hero-slide { transform: scale(1); transition: opacity 1.2s ease, transform 7s linear; }
 .hero-slide.active { transform: scale(1.09); }
 .hero-orb { position: absolute; border-radius: 50%; z-index: 1; pointer-events: none; filter: blur(22px); opacity: .55; }
