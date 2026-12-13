@@ -7,7 +7,8 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
-  createUserWithEmailAndPassword, sendPasswordResetEmail
+  createUserWithEmailAndPassword, sendPasswordResetEmail,
+  EmailAuthProvider, reauthenticateWithCredential, deleteUser
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, getDoc,
@@ -72,6 +73,7 @@ let state = {
   adminTab: "pending",
   editingEventId: null,
   editingAddress: false,
+  deletingAccount: false,
   notice: null,
   modal: null,
   mobileNavOpen: false,
@@ -543,6 +545,36 @@ function logout() {
   goto("home");
 }
 
+// Lets a family erase their own account and everything we hold about them.
+async function deleteMyAccount(password) {
+  const user = auth.currentUser;
+  if (!user || !state.currentMember) return;
+  if (!password) { setNotice("error", "Please type your password to confirm."); return; }
+  try {
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+  } catch (e) { setNotice("error", "That password isn't right."); return; }
+  try {
+    const uid = user.uid;
+    const refs = [doc(db, "members", uid)];
+    for (const [name, field] of [["rsvps", "memberId"], ["registrations", "authUid"]]) {
+      const snap = await getDocs(query(collection(db, name), where(field, "==", uid)));
+      snap.docs.forEach(d => refs.push(d.ref));
+    }
+    for (let i = 0; i < refs.length; i += 20) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 20).forEach(r => batch.delete(r));
+      await batch.commit();
+    }
+    state.deletingAccount = false;
+    await deleteUser(user);
+    goto("home");
+    setNotice("success", "Your account and data have been deleted.", 6000);
+  } catch (e) {
+    console.error(e);
+    setNotice("error", "Couldn't delete your account — please try again, or contact GADs.");
+  }
+}
+
 async function updateMyAddress(address) {
   if (!state.currentMember) return;
   const trimmed = address.trim();
@@ -792,7 +824,9 @@ function renderPrivacy() {
         <p>To review registrations, organize events, and contact you. Only GADs organizers can see it. It is stored with Google Firebase.</p>
         <h3>Your rights</h3>
         <p>Under the Data Privacy Act of 2012 you may ask to see, correct, or delete your information.
-        Use the details on our <a class="link" href="#/contact">Contact page</a>.</p>
+        Use the details on our <a class="link" href="#/contact">Contact page</a>.
+        Registered families can delete their account and data at any time from their dashboard, or see
+        <a class="link" href="delete-account.html">how to request deletion</a>.</p>
       </div>
     </section>
   </main>
@@ -1197,6 +1231,20 @@ function renderMemberDashboard() {
     </div>`;
   };
 
+  const deleteHTML = () => state.deletingAccount ? `
+    <div class="address-block card form-card danger-card">
+      <h2 class="section-sub">Delete my account</h2>
+      <p>This permanently deletes your login, your family's details and all your RSVPs. It can't be undone.</p>
+      <form id="delete-account-form" data-key="del">
+        <label>Type your password to confirm<input type="password" name="password" autocomplete="current-password" required /></label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-danger btn-sm">Yes, delete everything</button>
+          <button type="button" class="btn btn-outline btn-sm" data-cancel-delete="1">Cancel</button>
+        </div>
+      </form>
+    </div>` : `
+    <p class="fine-print delete-line">Need to leave GADs? <button class="link small" data-start-delete="1">Delete my account and data</button></p>`;
+
   return `
   <header class="site-header">
     <div class="wrap nav-inner">
@@ -1219,6 +1267,7 @@ function renderMemberDashboard() {
         ${groups.upcoming.length ? `<div class="event-grid">${groups.upcoming.map(card).join("")}</div>` : `<p class="empty">No upcoming events right now — check back soon.</p>`}
         ${groups.ongoing.length ? `<h2 class="section-sub">Happening now</h2><div class="event-grid">${groups.ongoing.map(card).join("")}</div>` : ""}
         ${groups.completed.length ? `<h2 class="section-sub">Past events</h2><div class="event-grid">${groups.completed.map(card).join("")}</div>` : ""}
+        ${deleteHTML()}
       </div>
     </section>
   </main>
@@ -1647,6 +1696,9 @@ document.addEventListener("click", (ev) => {
     return;
   }
 
+  if (ev.target.closest("[data-start-delete]")) { state.deletingAccount = true; render(); return; }
+  if (ev.target.closest("[data-cancel-delete]")) { state.deletingAccount = false; render(); return; }
+
   const editAddress = ev.target.closest("[data-edit-address]");
   if (editAddress) { state.editingAddress = true; render(); return; }
 
@@ -1688,6 +1740,7 @@ document.addEventListener("submit", (ev) => {
   }
   if (ev.target.id === "event-form") createOrUpdateEvent(ev.target);
   if (ev.target.id === "announcement-form") createAnnouncement(ev.target);
+  if (ev.target.id === "delete-account-form") deleteMyAccount(new FormData(ev.target).get("password"));
   if (ev.target.id === "address-form") {
     const fd = new FormData(ev.target);
     updateMyAddress(fd.get("address"));

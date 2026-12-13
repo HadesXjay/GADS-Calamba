@@ -34,13 +34,16 @@ service cloud.firestore {
         && isText(request.resource.data.guardianName, 200)
         && isText(request.resource.data.memberName, 200)
         && isText(request.resource.data.email, 200);
-      allow read, update, delete: if isAdmin();
+      allow update: if isAdmin();
+      // A family can find and erase its own application when deleting its account.
+      allow read, delete: if isAdmin() || (request.auth != null && request.auth.uid == resource.data.authUid);
     }
 
     // A family reads its own record and, while active, may change only its address.
     match /members/{uid} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
       allow write: if isAdmin();
+      allow delete: if request.auth != null && request.auth.uid == uid; // delete my account
       allow update: if isActiveMember() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["address"])
         && isText(request.resource.data.address, 500);
@@ -54,7 +57,7 @@ service cloud.firestore {
         && request.resource.data.memberId == request.auth.uid
         && rsvpId == request.resource.data.eventId + "_" + request.auth.uid
         && request.resource.data.response in ["yes", "no"];
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == resource.data.memberId);
     }
 
     // Guest sign-ups: no account needed, but only for events marked public

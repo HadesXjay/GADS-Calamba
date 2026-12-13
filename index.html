@@ -8,11 +8,15 @@
 <meta name="description" content="Gentle Angels Down Syndrome of Calamba (GADs) — a community of families supporting individuals with Down syndrome in Calamba, proud members of Special Olympics." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="assets/icon-192.png" />
+<link rel="apple-touch-icon" href="assets/icon-192.png" />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 <div id="progress" aria-hidden="true"></div>
 <div id="app"></div>
 <script type="module" src="app.js"></script>
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
 </body>
 </html>

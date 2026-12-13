@@ -438,3 +438,9 @@ body.scrolled .site-header { box-shadow: 0 8px 24px rgba(27,58,99,.10); backgrou
 .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-thumb-remove { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(27,58,99,.85); color: #fff; font-size: .7rem; line-height: 1; }
 .photo-upload-btn { display: inline-flex; align-items: center; }
+
+/* account deletion */
+.btn-danger { background: var(--coral); color: #fff; }
+.btn-danger:hover { background: #a8432d; }
+.danger-card { border-color: #f1c3ba; }
+.delete-line { margin-top: 36px; text-align: center; }
