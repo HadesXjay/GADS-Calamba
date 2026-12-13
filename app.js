@@ -56,6 +56,8 @@ function heroSlideshowHTML() {
 }
 /* ---------------------------- state ---------------------------- */
 
+let heroSlideIndex = 0;
+
 let state = {
   view: "home",
   booting: true,
@@ -861,10 +863,11 @@ function renderHome() {
     <section class="hero hero-full">
   ${heroSlideshowHTML()}
   <div class="hero-overlay"></div>
+  <span class="hero-orb orb-a"></span><span class="hero-orb orb-b"></span><span class="hero-orb orb-c"></span>
   <div class="wrap hero-inner">
     <div class="hero-copy">
       <span class="eyebrow">Calamba, Laguna</span>
-      <h1>Every gentle angel deserves a place to belong.</h1>
+      <h1>Every gentle angel deserves <span class="hl">a place to belong.</span></h1>
       <p class="lead">Gentle Angels Down Syndrome of Calamba (GADs) is a community of families supporting
       individuals with Down syndrome in Calamba — through friendship, advocacy, and shared milestones.</p>
       <div class="hero-actions">
@@ -1494,7 +1497,50 @@ function render() {
   const saved = captureForms(el);
   el.innerHTML = html;
   restoreForms(el, saved);
+  afterRender(el);
 }
+
+/* ---------------------------- motion ---------------------------- */
+
+// render() rebuilds the page on every live update, so animations must not
+// restart each time. Entrance animations use a negative delay to resume where
+// they were, and scroll reveals remember which elements already appeared.
+const REVEAL_SELECTOR = ".badge-card, .event-card, .gallery-item, .contact-card, .section-head, .section > .wrap > h2, .cta-inner, .form-card, .admin-event-row, .announcement-card, .next-up-banner, .two-col > div, .page-hero .wrap > *";
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let viewKey = null, viewStart = 0, revealed = new Set();
+const revealObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+      entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        en.target.classList.add("in");
+        revealed.add(en.target.dataset.rk);
+        revealObserver.unobserve(en.target);
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" })
+  : null;
+
+function afterRender(root) {
+  const key = state.view + "/" + (state.eventId || "");
+  if (key !== viewKey) { viewKey = key; viewStart = performance.now(); revealed = new Set(); }
+  root.style.setProperty("--elapsed", ((performance.now() - viewStart) / 1000).toFixed(3) + "s");
+
+  root.querySelectorAll(REVEAL_SELECTOR).forEach((node, i) => {
+    node.dataset.rk = key + "#" + i;
+    const sibling = [...node.parentElement.children].indexOf(node);
+    node.style.setProperty("--i", Math.min(sibling, 8));
+    node.classList.add("reveal");
+    if (reduceMotion || !revealObserver || revealed.has(node.dataset.rk)) node.classList.add("in");
+    else revealObserver.observe(node);
+  });
+  showHeroSlide(heroSlideIndex);
+}
+
+window.addEventListener("scroll", () => {
+  document.body.classList.toggle("scrolled", window.scrollY > 12);
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const bar = document.getElementById("progress");
+  if (bar) bar.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+}, { passive: true });
 
 document.addEventListener("click", (ev) => {
   const mobileToggle = ev.target.closest("[data-mobile-toggle]");
@@ -1637,7 +1683,6 @@ readHash();
 attachPublicListeners();
 render();
 
-let heroSlideIndex = 0;
 function showHeroSlide(i) {
   const slides = document.querySelectorAll(".hero-slide");
   const dots = document.querySelectorAll(".hero-dot");
