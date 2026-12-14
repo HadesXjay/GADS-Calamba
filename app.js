@@ -48,17 +48,8 @@ const HERO_PHOTOS = [
   "assets/Photo6.jpg"
 ];
 
-function heroSlideshowHTML() {
-  return `<div class="hero-slideshow">
-    ${HERO_PHOTOS.map((src, i) =>
-      `<img src="${src}" alt="GADs community photo ${i + 1}" width="1600" height="1100" class="hero-slide ${i === 0 ? "active" : ""}" loading="${i === 0 ? "eager" : "lazy"}" />`
-    ).join("")}
-  </div>`;
-}
 /* ---------------------------- state ---------------------------- */
 
-let heroSlideIndex = 0;
-let heroPaused = false;
 
 let state = {
   view: "home",
@@ -905,88 +896,142 @@ function noticeBanner() {
   return `<div class="notice notice-${state.notice.kind}" aria-hidden="true">${escapeHtml(state.notice.text)}</div>`;
 }
 
-function renderHome() {
-  const upcoming = state.events
+const MONTHS_SHORT = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+function dateParts(dateStr) {
+  const [y, m, d] = String(dateStr || "").split("-").map(Number);
+  if (!y || !m || !d) return { day: "", mon: "" };
+  return { day: String(d).padStart(2, "0"), mon: MONTHS_SHORT[m - 1] };
+}
+
+function sortedOpenEvents() {
+  return state.events
     .filter(e => e.status !== "completed")
-    .sort((a, b) => (a.date + (a.time||"")).localeCompare(b.date + (b.time||"")))
-    .slice(0, 3);
+    .sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
+}
+
+function photoFigure(src, alt, eager) {
+  return `<figure class="shot"><img src="${src}" alt="${escapeHtml(alt)}" width="1200" height="900" loading="${eager ? "eager" : "lazy"}" /></figure>`;
+}
+
+function fixtureRow(e) {
+  const p = dateParts(e.date);
+  return `
+  <li class="fixture">
+    <div class="fx-date" aria-hidden="true"><b>${p.day}</b><span>${p.mon}</span></div>
+    <div class="fx-body">
+      <h3>${escapeHtml(e.title)}</h3>
+      <p class="event-meta">${ico("calendar")} ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
+      <p class="event-meta">${ico("pin")} ${escapeHtml(e.location)}</p>
+      ${e.description ? `<p class="event-desc">${escapeHtml(e.description)}</p>` : ""}
+    </div>
+    <a class="btn ${e.openToPublic ? "btn-primary" : "btn-outline"} btn-sm fx-go" href="#/event/${e.id}">${e.openToPublic ? "Join this event" : "View event"}</a>
+  </li>`;
+}
+
+function renderHome() {
+  const upcoming = sortedOpenEvents();
+  const next = upcoming[0];
+  const p = next ? dateParts(next.date) : null;
+  const ticket = next ? `
+    <a class="ticket" href="#/event/${next.id}">
+      <span class="ticket-label">Next event</span>
+      <span class="ticket-date" aria-hidden="true"><b>${p.day}</b><span>${p.mon}</span></span>
+      <span class="ticket-main"><strong>${escapeHtml(next.title)}</strong>
+        <span>${fmtDate(next.date)}${next.time ? " · " + fmtTime(next.time) : ""} · ${escapeHtml(next.location)}</span></span>
+      <span class="ticket-go">${next.openToPublic ? "Join this event" : "View event"} →</span>
+    </a>` : `
+    <a class="ticket" href="#/register">
+      <span class="ticket-label">Next event</span>
+      <span class="ticket-main"><strong>No event posted yet</strong><span>Register your family and we'll welcome you at the next gathering.</span></span>
+      <span class="ticket-go">Register →</span>
+    </a>`;
+
+  const gallery = state.eventPhotos.length
+    ? state.eventPhotos.slice(0, 5).map(ph => photoFigure(ph.url, "Photo from a GADs event", false))
+    : [HERO_PHOTOS[1], HERO_PHOTOS[3], HERO_PHOTOS[4], HERO_PHOTOS[5], HERO_PHOTOS[0]].map(src => photoFigure(src, "GADs members and families together", false));
 
   return `
   ${navBar("home")}
   <main id="main" tabindex="-1">
-    <section class="hero hero-full">
-  ${heroSlideshowHTML()}
-  <div class="hero-overlay"></div>
-  <div class="wrap hero-inner">
-    <div class="hero-copy">
-      <span class="eyebrow">Calamba, Laguna</span>
-      <h1>Every gentle angel deserves <span class="hl">a place to belong.</span></h1>
-      <p class="lead">Gentle Angels Down Syndrome of Calamba (GADs) is a community of families supporting
-      individuals with Down syndrome in Calamba — through friendship, advocacy, and shared milestones.</p>
-      <div class="hero-actions">
-        <button class="btn btn-primary btn-lg" data-nav="register">Join our community</button>
-        <button class="btn btn-outline btn-lg" data-nav="about">Learn more</button>
-      </div>
-    </div>
-  </div>
-  <div class="hero-dots">
-    ${HERO_PHOTOS.map((_, i) => `<button type="button" class="hero-dot ${i === heroSlideIndex ? "active" : ""}" data-dot="${i}" aria-label="Show photo ${i + 1} of ${HERO_PHOTOS.length}"></button>`).join("")}
-    <button type="button" class="hero-pause" data-hero-pause="1" aria-label="${heroPaused ? "Play" : "Pause"} photo slideshow" aria-pressed="${heroPaused}">${ico(heroPaused ? "play" : "pause")}</button>
-  </div>
-  ${wingDivider()}
-</section>
-
-    <section class="section section-soft">
+    <section class="cover">
       <div class="wrap">
-        <span class="eyebrow center">Proud member of</span>
-        <h2 class="center">Special Olympics</h2>
-        <p class="lead center narrow">GADs is part of the Special Olympics movement — giving our members year-round
-        access to sports training and competition, and a bigger stage to show what they can do.</p>
-        <div class="badge-row">
-          <div class="badge-card"><div class="badge-icon">${ico("medal")}</div><h3>Training</h3><p>Regular practices that build skill, confidence, and teamwork.</p></div>
-          <div class="badge-card"><div class="badge-icon">${ico("users")}</div><h3>Inclusion</h3><p>A welcoming space where every family knows they're not alone.</p></div>
-          <div class="badge-card"><div class="badge-icon">${ico("trophy")}</div><h3>Competition</h3><p>Chances to compete, celebrate, and be seen — on and off the field.</p></div>
+        <h1>Every gentle angel deserves <span class="hl">a place to belong.</span></h1>
+        <div class="cover-row">
+          <p class="lead">Gentle Angels Down Syndrome of Calamba (GADs) is a community of families in Calamba, Laguna,
+          supporting individuals with Down syndrome through friendship, advocacy, and shared milestones.</p>
+          <div class="hero-actions">
+            <button class="btn btn-primary btn-lg" data-nav="register">Join our community</button>
+            <button class="btn btn-outline btn-lg" data-nav="about">Learn more</button>
+          </div>
         </div>
+        <div class="cover-photos">
+          ${photoFigure(HERO_PHOTOS[0], "GADs members and families at an event", true)}
+          ${photoFigure(HERO_PHOTOS[2], "GADs members hugging after a game", true)}
+          ${photoFigure(HERO_PHOTOS[4], "GADs members celebrating together", true)}
+        </div>
+        ${ticket}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap split">
+        <div class="split-head">
+          <h2>Proud members of Special Olympics</h2>
+          <p class="lead">GADs is part of the Special Olympics movement, giving our members year-round access to sports
+          training and competition, and a bigger stage to show what they can do.</p>
+        </div>
+        <ul class="pillars">
+          <li><h3>Training</h3><p>Regular practices that build skill, confidence, and teamwork.</p></li>
+          <li><h3>Inclusion</h3><p>A welcoming space where every family knows they're not alone.</p></li>
+          <li><h3>Competition</h3><p>Chances to compete, celebrate, and be seen, on and off the field.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section section-paper">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Upcoming events</h2>
+          <button class="btn btn-ghost" data-nav="${dashView() || "login"}">${dashView() ? "Open your dashboard →" : "Members, log in to RSVP →"}</button>
+        </div>
+        ${upcoming.length ? `<ul class="fixtures">${upcoming.slice(0, 4).map(fixtureRow).join("")}</ul>` : `<p class="empty">No events posted yet. Check back soon.</p>`}
       </div>
     </section>
 
     <section class="section">
       <div class="wrap">
-        <div class="section-head">
-          <div><span class="eyebrow">What's coming up</span><h2>Upcoming events</h2></div>
-          <button class="btn btn-ghost" data-nav="${dashView() || 'login'}">${dashView() ? "Open your dashboard →" : "Members, log in to RSVP →"}</button>
+        <h2>Moments from our events</h2>
+        <div class="mosaic">${gallery.join("")}</div>
+      </div>
+    </section>
+
+    <section class="join">
+      <div class="wrap join-inner">
+        <div class="join-copy">
+          <h2>Your family belongs here.</h2>
+          <p>Register once and our team will review and welcome you in.</p>
+          <button class="btn btn-primary btn-lg" data-nav="register">Register your family</button>
         </div>
-        ${upcoming.length ? `<div class="event-grid">${upcoming.map(e => publicEventCard(e)).join("")}</div>` : `<p class="empty">No events posted yet — check back soon.</p>`}
-      </div>
-    </section>
-
-    <section class="section section-soft">
-      <div class="wrap">
-        <span class="eyebrow center">Moments</span>
-        <h2 class="center">From our recent events</h2>
-        ${state.eventPhotos.length
-          ? `<div class="gallery-grid">${state.eventPhotos.slice(0, 8).map(p => `<div class="gallery-item"><img src="${p.url}" alt="GADs event photo" width="800" height="600" loading="lazy" /></div>`).join("")}</div>`
-          : `<p class="empty center">Photos from our events will appear here soon.</p>`}
-      </div>
-    </section>
-
-    <section class="section section-cta">
-      <div class="wrap cta-inner">
-        <h2>New to GADs?</h2>
-        <p>Register your family and our team will review and welcome you in.</p>
-        <button class="btn btn-primary btn-lg" data-nav="register">Register your family</button>
+        <ol class="steps">
+          <li><strong>Register</strong><span>Tell us about your family and choose a password.</span></li>
+          <li><strong>We review</strong><span>The GADs team approves each family personally.</span></li>
+          <li><strong>Log in</strong><span>See events, RSVP, and read announcements.</span></li>
+        </ol>
       </div>
     </section>
   </main>
   ${footer()}`;
 }
 
+// Used on a single event's own page.
 function publicEventCard(e, withLink) {
-  const H = withLink === false ? "h1" : "h3"; // the event page's own title is the page heading
+  const H = withLink === false ? "h1" : "h3";
+  const p = dateParts(e.date);
   return `
-  <div class="event-card">
-    <div class="event-date">
-      <span class="event-date-badge">${statusPill(e.status)}</span>
+  <div class="event-card ticket-card">
+    <div class="fx-date" aria-hidden="true"><b>${p.day}</b><span>${p.mon}</span></div>
+    <div>
+      <div class="event-top">${statusPill(e.status)}</div>
       <${H}>${escapeHtml(e.title)}</${H}>
       <p class="event-meta">${ico("calendar")} ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
       <p class="event-meta">${ico("pin")} ${escapeHtml(e.location)}</p>
@@ -996,24 +1041,33 @@ function publicEventCard(e, withLink) {
   </div>`;
 }
 
+function pageHead(title, lead) {
+  return `
+    <section class="page-head">
+      <div class="wrap">
+        <h1>${title}</h1>
+        <p class="lead">${lead}</p>
+      </div>
+    </section>`;
+}
+
 function renderAbout() {
   return `
   ${navBar("about")}
   <main id="main" tabindex="-1">
-    <section class="section page-hero">
-      <div class="wrap">
-        <span class="eyebrow">About us</span>
-        <h1>Who we are</h1>
-        <p class="lead narrow">GADs was formed in Calamba by families who wanted their loved ones with Down syndrome
-        to grow up surrounded by community — not in spite of their diagnosis, but celebrated alongside it.</p>
-      </div>
-    </section>
-    <section class="section section-soft">
-      <div class="wrap two-col">
-        <div><h3>Our mission</h3><p>To support individuals with Down syndrome and their families in Calamba through fellowship,
-        advocacy, learning sessions, and sports — so no family walks this journey alone.</p></div>
-        <div><h3>Special Olympics</h3><p>As part of the Special Olympics movement, GADs gives our members access to organized training
-        and competition, building confidence, fitness, and friendship through sport.</p></div>
+    ${pageHead("Who we are", "GADs was formed in Calamba by families who wanted their loved ones with Down syndrome to grow up surrounded by community: not in spite of their diagnosis, but celebrated alongside it.")}
+    <section class="section">
+      <div class="wrap about-grid">
+        ${photoFigure(HERO_PHOTOS[2], "GADs members hugging after a game", false)}
+        <div class="about-text">
+          <h2>Our mission</h2>
+          <p>To support individuals with Down syndrome and their families in Calamba through fellowship,
+          advocacy, learning sessions, and sports, so no family walks this journey alone.</p>
+          <h2>Special Olympics</h2>
+          <p>As part of the Special Olympics movement, GADs gives our members access to organized training
+          and competition, building confidence, fitness, and friendship through sport.</p>
+          <button class="btn btn-primary" data-nav="register">Join our community</button>
+        </div>
       </div>
     </section>
   </main>
@@ -1024,18 +1078,12 @@ function renderContact() {
   return `
   ${navBar("contact")}
   <main id="main" tabindex="-1">
-    <section class="section page-hero">
-      <div class="wrap">
-        <span class="eyebrow">Get in touch</span>
-        <h1>We'd love to hear from you</h1>
-        <p class="lead narrow">Questions about joining, events, or partnering with GADs? Reach out any time.</p>
-      </div>
-    </section>
+    ${pageHead("We'd love to hear from you", "Questions about joining, events, or partnering with GADs? Reach out any time.")}
     <section class="section">
       <div class="wrap contact-grid">
-        <div class="contact-card"><div class="contact-icon">${ico("pin")}</div><h4>Location</h4><p>Calamba, Laguna, Philippines</p></div>
-        <div class="contact-card"><div class="contact-icon">${ico("mail")}</div><h4>Email</h4><p>alicealzona.016@gmail.com</p></div>
-        <div class="contact-card"><div class="contact-icon">${ico("phone")}</div><h4>Phone / Messenger</h4><p>(+63917-303-7810)</p></div>
+        <div class="contact-card"><div class="contact-icon">${ico("pin")}</div><h2>Location</h2><p>Calamba, Laguna, Philippines</p></div>
+        <a class="contact-card" href="mailto:alicealzona.016@gmail.com"><div class="contact-icon">${ico("mail")}</div><h2>Email</h2><p>alicealzona.016@gmail.com</p></a>
+        <a class="contact-card" href="tel:+639173037810"><div class="contact-icon">${ico("phone")}</div><h2>Phone / Messenger</h2><p>(+63917-303-7810)</p></a>
       </div>
     </section>
   </main>
@@ -1046,9 +1094,10 @@ function footer() {
   return `
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <div class="brand">
-        <img src="${LOGO_SRC}" alt="" class="brand-logo small" width="30" height="30" />
-        <span class="brand-title small">Gentle Angels Down Syndrome of Calamba</span>
+      <div class="footer-brand">
+        <img src="${LOGO_SRC}" alt="" class="brand-logo" width="42" height="42" />
+        <div><strong>Gentle Angels Down Syndrome of Calamba</strong>
+        <p>Calamba, Laguna, Philippines</p></div>
       </div>
       <div class="footer-links">
         <a href="#/about" data-nav="about">About</a>
@@ -1061,34 +1110,48 @@ function footer() {
   </footer>`;
 }
 
+function authAside() {
+  return `
+  <aside class="auth-aside">
+    ${photoFigure(HERO_PHOTOS[3], "GADs members and families together", false)}
+    <ol class="steps steps-compact">
+      <li><strong>Register</strong><span>Tell us about your family and choose a password.</span></li>
+      <li><strong>We review</strong><span>The GADs team approves each family.</span></li>
+      <li><strong>Log in</strong><span>See events, RSVP, and read announcements.</span></li>
+    </ol>
+  </aside>`;
+}
+
 function renderRegister() {
   return `
   ${navBar("register")}
   <main id="main" tabindex="-1">
-    <section class="section narrow-section">
-      <div class="wrap wrap-narrow">
-        <span class="eyebrow">Join GADs</span>
-        <h1>Register your family</h1>
-        <p class="lead">Fill this in and choose a password now. Our team will review your registration, and once
-        approved you can log in right away with the password you set below.</p>
-        <form id="register-form" class="card form-card">
-          <label>Parent / Guardian full name *<input name="guardianName" required autocomplete="name" /></label>
-          <label>Name of family member with Down syndrome *<input name="memberName" required autocomplete="off" /></label>
-          <label>Relationship to member<input name="relationship" placeholder="e.g. Mother, Father, Sibling…" autocomplete="off" /></label>
-          <div class="two-col">
-            <label>Email address *<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
-            <label>Phone number *<input type="tel" name="phone" required autocomplete="tel" inputmode="tel" /></label>
-          </div>
-          <label>Home address *<input name="address" required placeholder="House/Street, Barangay, City…" autocomplete="street-address" /></label>
-          <div class="two-col">
-            <label>Create a password *<input type="password" name="password" minlength="6" required autocomplete="new-password" /></label>
-            <label>Confirm password *<input type="password" name="confirmPassword" minlength="6" required autocomplete="new-password" /></label>
-          </div>
-          <p class="fine-print">At least 6 characters. You'll use this to log in once you're approved.</p>
-          <label>Anything you'd like us to know<textarea name="notes" rows="3"></textarea></label>
-          <label class="check"><input type="checkbox" name="consent" required /> <span>I agree to the <a class="link" href="#/privacy" target="_blank">privacy notice</a>, including GADs keeping information about my family member with Down syndrome.</span></label>
-          <button type="submit" class="btn btn-primary btn-lg full-width">Submit registration</button>
-        </form>
+    <section class="section">
+      <div class="wrap auth">
+        <div class="auth-main">
+          <h1>Register your family</h1>
+          <p class="lead">Fill this in and choose a password now. Our team will review your registration, and once
+          approved you can log in right away with the password you set below.</p>
+          <form id="register-form" class="card form-card">
+            <label>Parent / Guardian full name *<input name="guardianName" required autocomplete="name" /></label>
+            <label>Name of family member with Down syndrome *<input name="memberName" required autocomplete="off" /></label>
+            <label>Relationship to member<input name="relationship" placeholder="e.g. Mother, Father, Sibling…" autocomplete="off" /></label>
+            <div class="two-col">
+              <label>Email address *<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
+              <label>Phone number *<input type="tel" name="phone" required autocomplete="tel" inputmode="tel" /></label>
+            </div>
+            <label>Home address *<input name="address" required placeholder="House/Street, Barangay, City…" autocomplete="street-address" /></label>
+            <div class="two-col">
+              <label>Create a password *<input type="password" name="password" minlength="6" required autocomplete="new-password" /></label>
+              <label>Confirm password *<input type="password" name="confirmPassword" minlength="6" required autocomplete="new-password" /></label>
+            </div>
+            <p class="fine-print">At least 6 characters. You'll use this to log in once you're approved.</p>
+            <label>Anything you'd like us to know<textarea name="notes" rows="3"></textarea></label>
+            <label class="check"><input type="checkbox" name="consent" required /> <span>I agree to the <a class="link" href="#/privacy" target="_blank">privacy notice</a>, including GADs keeping information about my family member with Down syndrome.</span></label>
+            <button type="submit" class="btn btn-primary btn-lg full-width">Submit registration</button>
+          </form>
+        </div>
+        ${authAside()}
       </div>
     </section>
   </main>
@@ -1099,7 +1162,7 @@ function renderRegisterSuccess() {
   return `
   ${navBar("register")}
   <main id="main" tabindex="-1">
-    <section class="section narrow-section center-section">
+    <section class="section center-section">
       <div class="wrap wrap-narrow center">
         <div class="big-emoji">${ico("heart")}</div>
         <h1>Thank you!</h1>
@@ -1116,18 +1179,20 @@ function renderLogin() {
   return `
   ${navBar("login")}
   <main id="main" tabindex="-1">
-    <section class="section narrow-section center-section">
-      <div class="wrap wrap-narrow">
-        <span class="eyebrow center">Members</span>
-        <h1 class="center">Log in to your dashboard</h1>
-        <p class="lead center">Use the email you registered with, and the password you set.</p>
-        <form id="login-form" class="card form-card">
-          <label>Email address<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
-          <label>Password<input type="password" name="password" required autocomplete="current-password" /></label>
-          <button type="submit" class="btn btn-primary btn-lg full-width">Log in</button>
-        </form>
-        <p class="fine-print center"><button class="link small" id="forgot-btn" type="button">Forgot your password?</button></p>
-        <p class="fine-print center">Not registered yet? <a href="#/register" data-nav="register" class="link">Register here</a>.</p>
+    <section class="section">
+      <div class="wrap auth">
+        <div class="auth-main">
+          <h1>Log in to your dashboard</h1>
+          <p class="lead">Use the email you registered with, and the password you set.</p>
+          <form id="login-form" class="card form-card">
+            <label>Email address<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
+            <label>Password<input type="password" name="password" required autocomplete="current-password" /></label>
+            <button type="submit" class="btn btn-primary btn-lg full-width">Log in</button>
+          </form>
+          <p class="fine-print"><button class="link small" id="forgot-btn" type="button">Forgot your password?</button></p>
+          <p class="fine-print">Not registered yet? <a href="#/register" data-nav="register" class="link">Register here</a>.</p>
+        </div>
+        <aside class="auth-aside">${photoFigure(HERO_PHOTOS[1], "GADs members and families together", false)}</aside>
       </div>
     </section>
   </main>
@@ -1138,10 +1203,9 @@ function renderAdminLogin() {
   return `
   ${navBar("adminLogin")}
   <main id="main" tabindex="-1">
-    <section class="section narrow-section center-section">
+    <section class="section">
       <div class="wrap wrap-narrow">
-        <span class="eyebrow center">Admin</span>
-        <h1 class="center">Organizer login</h1>
+        <h1>Organizer login</h1>
         <form id="admin-login-form" class="card form-card">
           <label>Admin email<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
           <label>Password<input type="password" name="password" required autocomplete="current-password" /></label>
@@ -1273,7 +1337,7 @@ function renderMemberDashboard() {
         ${nextUpBannerHTML()}
         ${announcementsHTML()}
         ${addressHTML()}
-        <h2>Upcoming events</h2>
+        <h2 class="section-sub">Upcoming events</h2>
         ${groups.upcoming.length ? `<div class="event-grid">${groups.upcoming.map(card).join("")}</div>` : `<p class="empty">No upcoming events right now — check back soon.</p>`}
         ${groups.ongoing.length ? `<h2 class="section-sub">Happening now</h2><div class="event-grid">${groups.ongoing.map(card).join("")}</div>` : ""}
         ${groups.completed.length ? `<h2 class="section-sub">Past events</h2><div class="event-grid">${groups.completed.map(card).join("")}</div>` : ""}
@@ -1476,7 +1540,7 @@ function renderAdminDashboard() {
   <main id="main" tabindex="-1">
     <section class="section">
       <div class="wrap">
-        <h1>Organizer dashboard</h1>
+        <h1 class="dash-title">Organizer dashboard</h1>
         ${tabs}
         <div class="admin-body">${body}</div>
       </div>
@@ -1584,7 +1648,6 @@ function afterRender(root) {
   const key = state.view + "/" + (state.eventId || "");
   if (key !== viewKey) { viewKey = key; viewStart = performance.now(); }
   root.style.setProperty("--elapsed", ((performance.now() - viewStart) / 1000).toFixed(3) + "s");
-  showHeroSlide(heroSlideIndex);
   // Move keyboard focus into the RSVP dialog when it opens.
   if (state.modal && !document.activeElement?.closest(".modal-card")) {
     root.querySelector(".modal-card [data-rsvp-yes]")?.focus({ preventScroll: true });
@@ -1745,23 +1808,3 @@ document.addEventListener("submit", (ev) => {
 readHash();
 attachPublicListeners();
 render();
-
-function showHeroSlide(i) {
-  const slides = document.querySelectorAll(".hero-slide");
-  const dots = document.querySelectorAll(".hero-dot");
-  if (!slides.length) return;
-  slides.forEach(s => s.classList.remove("active"));
-  dots.forEach(d => d.classList.remove("active"));
-  heroSlideIndex = ((i % slides.length) + slides.length) % slides.length;
-  slides[heroSlideIndex].classList.add("active");
-  if (dots[heroSlideIndex]) dots[heroSlideIndex].classList.add("active");
-}
-
-const slideshowMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-setInterval(() => { if (!heroPaused && !slideshowMotion.matches) showHeroSlide(heroSlideIndex + 1); }, 3500);
-
-document.addEventListener("click", (ev) => {
-  const dot = ev.target.closest("[data-dot]");
-  if (dot) showHeroSlide(parseInt(dot.getAttribute("data-dot"), 10));
-  if (ev.target.closest("[data-hero-pause]")) { heroPaused = !heroPaused; render(); document.querySelector("[data-hero-pause]")?.focus({ preventScroll: true }); }
-});
