@@ -51,13 +51,14 @@ const HERO_PHOTOS = [
 function heroSlideshowHTML() {
   return `<div class="hero-slideshow">
     ${HERO_PHOTOS.map((src, i) =>
-      `<img src="${src}" alt="GADs community photo ${i + 1}" class="hero-slide ${i === 0 ? "active" : ""}" loading="${i === 0 ? "eager" : "lazy"}" />`
+      `<img src="${src}" alt="GADs community photo ${i + 1}" width="1600" height="1100" class="hero-slide ${i === 0 ? "active" : ""}" loading="${i === 0 ? "eager" : "lazy"}" />`
     ).join("")}
   </div>`;
 }
 /* ---------------------------- state ---------------------------- */
 
 let heroSlideIndex = 0;
+let heroPaused = false;
 
 let state = {
   view: "home",
@@ -91,6 +92,11 @@ let unsubEvents = null, unsubRegs = null, unsubMembers = null, unsubMyRsvps = nu
     unsubGuestRsvps = null, unsubAllPhotos = null;
 
 /* ---------------------------- utilities ---------------------------- */
+
+const ICONS = {"calendar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/>", "pin": "<path d=\"M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0116 0z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>", "mail": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"m22 7-10 6L2 7\"/>", "phone": "<path d=\"M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z\"/>", "medal": "<circle cx=\"12\" cy=\"9\" r=\"6\"/><path d=\"M8.5 14.5 7 22l5-3 5 3-1.5-7.5\"/>", "users": "<path d=\"M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8\"/>", "trophy": "<path d=\"M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3\"/>", "heart": "<path d=\"M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z\"/>", "check": "<path d=\"M20 6 9 17l-5-5\"/>", "x": "<path d=\"M18 6 6 18M6 6l12 12\"/>", "camera": "<path d=\"M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>", "pause": "<path d=\"M8 5v14M16 5v14\"/>", "play": "<path d=\"M7 4.5v15l12-7.5z\"/>"};
+function ico(name) {
+  return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+}
 
 function escapeHtml(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({
@@ -167,6 +173,8 @@ function addEventToCalendar(eventId) {
 
 function setNotice(kind, text, ms = 4000) {
   state.notice = { kind, text };
+  const live = document.getElementById("live");
+  if (live) { live.textContent = ""; setTimeout(() => { live.textContent = text; }, 50); }
   render();
   clearTimeout(setNotice._t);
   setNotice._t = setTimeout(() => { state.notice = null; render(); }, ms);
@@ -785,20 +793,20 @@ function renderEvent() {
     if (e.status === "completed") join = `<p class="fine-print">This event has ended.</p>`;
     else if (state.currentMember) join = `<p><a class="link" href="#/memberDashboard">RSVP from your dashboard</a></p>`;
     else if (!e.openToPublic) join = `<p>This event is for registered families. <a class="link" href="#/login">Log in to RSVP</a>.</p>`;
-    else if (state.joined[e.id]) join = `<div class="rsvp-status rsvp-yes">✅ You're on the list. See you there!</div>`;
+    else if (state.joined[e.id]) join = `<div class="rsvp-status rsvp-yes">${ico("check")} You're on the list. See you there!</div>`;
     else join = `
       <form id="guest-form" data-key="${e.id}" class="card form-card">
-        <h3>Join this event</h3>
+        <h2>Join this event</h2>
         <label>Your full name *<input name="name" required maxlength="100" autocomplete="name" /></label>
         <label>Mobile number *<input type="tel" name="phone" required maxlength="30" autocomplete="tel" /></label>
-        <label>How many people, including you? *<input type="number" name="partySize" min="1" max="10" value="1" required /></label>
+        <label>How many people, including you? *<input type="number" name="partySize" min="1" max="10" value="1" required inputmode="numeric" autocomplete="off" /></label>
         <label class="check"><input type="checkbox" name="consent" required /> <span>I agree to the <a class="link" href="#/privacy" target="_blank">privacy notice</a>.</span></label>
         <button type="submit" class="btn btn-primary btn-lg full-width">Count me in</button>
       </form>`;
   }
   return `
   ${navBar("event")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section">
       <div class="wrap wrap-narrow">
         ${e ? `${publicEventCard(e, false)}${join}`
@@ -812,7 +820,7 @@ function renderEvent() {
 function renderPrivacy() {
   return `
   ${navBar("privacy")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section">
       <div class="wrap wrap-narrow">
         <h1>Privacy notice</h1>
@@ -857,7 +865,7 @@ function navBar(active) {
   <header class="site-header">
     <div class="wrap nav-inner">
       <a class="brand" href="#/home" data-nav="home">
-        <img src="${LOGO_SRC}" alt="GADs logo" class="brand-logo" />
+        <img src="${LOGO_SRC}" alt="" class="brand-logo" width="42" height="42" />
         <div class="brand-text">
           <span class="brand-title">Gentle Angels</span>
           <span class="brand-sub">Down Syndrome of Calamba</span>
@@ -875,11 +883,11 @@ function navBar(active) {
           : `<button class="btn btn-ghost" data-nav="login">Member Login</button>
              <button class="btn btn-primary" data-nav="register">Register</button>`}
       </div>
-      <button class="mobile-menu-btn" data-mobile-toggle="1" aria-label="Menu">
+      <button class="mobile-menu-btn" data-mobile-toggle="1" aria-label="Menu" aria-expanded="${state.mobileNavOpen}" aria-controls="mobile-nav">
         <span></span><span></span><span></span>
       </button>
     </div>
-    <div class="mobile-nav-panel ${state.mobileNavOpen ? 'open' : ''}">
+    <div id="mobile-nav" class="mobile-nav-panel ${state.mobileNavOpen ? 'open' : ''}" ${state.mobileNavOpen ? "" : "inert"}>
       <a href="#/home" data-nav="home" class="${active === 'home' ? 'active' : ''}">Home</a>
       <a href="#/about" data-nav="about" class="${active === 'about' ? 'active' : ''}">About</a>
       <a href="#/contact" data-nav="contact" class="${active === 'contact' ? 'active' : ''}">Contact</a>
@@ -894,7 +902,7 @@ function navBar(active) {
 
 function noticeBanner() {
   if (!state.notice) return "";
-  return `<div class="notice notice-${state.notice.kind}">${escapeHtml(state.notice.text)}</div>`;
+  return `<div class="notice notice-${state.notice.kind}" aria-hidden="true">${escapeHtml(state.notice.text)}</div>`;
 }
 
 function renderHome() {
@@ -905,11 +913,10 @@ function renderHome() {
 
   return `
   ${navBar("home")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="hero hero-full">
   ${heroSlideshowHTML()}
   <div class="hero-overlay"></div>
-  <span class="hero-orb orb-a"></span><span class="hero-orb orb-b"></span><span class="hero-orb orb-c"></span>
   <div class="wrap hero-inner">
     <div class="hero-copy">
       <span class="eyebrow">Calamba, Laguna</span>
@@ -923,7 +930,8 @@ function renderHome() {
     </div>
   </div>
   <div class="hero-dots">
-    ${HERO_PHOTOS.map((_, i) => `<span class="hero-dot ${i === 0 ? "active" : ""}" data-dot="${i}"></span>`).join("")}
+    ${HERO_PHOTOS.map((_, i) => `<button type="button" class="hero-dot ${i === heroSlideIndex ? "active" : ""}" data-dot="${i}" aria-label="Show photo ${i + 1} of ${HERO_PHOTOS.length}"></button>`).join("")}
+    <button type="button" class="hero-pause" data-hero-pause="1" aria-label="${heroPaused ? "Play" : "Pause"} photo slideshow" aria-pressed="${heroPaused}">${ico(heroPaused ? "play" : "pause")}</button>
   </div>
   ${wingDivider()}
 </section>
@@ -935,9 +943,9 @@ function renderHome() {
         <p class="lead center narrow">GADs is part of the Special Olympics movement — giving our members year-round
         access to sports training and competition, and a bigger stage to show what they can do.</p>
         <div class="badge-row">
-          <div class="badge-card"><div class="badge-icon">🏅</div><h3>Training</h3><p>Regular practices that build skill, confidence, and teamwork.</p></div>
-          <div class="badge-card"><div class="badge-icon">🤝</div><h3>Inclusion</h3><p>A welcoming space where every family knows they're not alone.</p></div>
-          <div class="badge-card"><div class="badge-icon">🎉</div><h3>Competition</h3><p>Chances to compete, celebrate, and be seen — on and off the field.</p></div>
+          <div class="badge-card"><div class="badge-icon">${ico("medal")}</div><h3>Training</h3><p>Regular practices that build skill, confidence, and teamwork.</p></div>
+          <div class="badge-card"><div class="badge-icon">${ico("users")}</div><h3>Inclusion</h3><p>A welcoming space where every family knows they're not alone.</p></div>
+          <div class="badge-card"><div class="badge-icon">${ico("trophy")}</div><h3>Competition</h3><p>Chances to compete, celebrate, and be seen — on and off the field.</p></div>
         </div>
       </div>
     </section>
@@ -957,7 +965,7 @@ function renderHome() {
         <span class="eyebrow center">Moments</span>
         <h2 class="center">From our recent events</h2>
         ${state.eventPhotos.length
-          ? `<div class="gallery-grid">${state.eventPhotos.slice(0, 8).map(p => `<div class="gallery-item"><img src="${p.url}" alt="GADs event photo" loading="lazy" /></div>`).join("")}</div>`
+          ? `<div class="gallery-grid">${state.eventPhotos.slice(0, 8).map(p => `<div class="gallery-item"><img src="${p.url}" alt="GADs event photo" width="800" height="600" loading="lazy" /></div>`).join("")}</div>`
           : `<p class="empty center">Photos from our events will appear here soon.</p>`}
       </div>
     </section>
@@ -974,13 +982,14 @@ function renderHome() {
 }
 
 function publicEventCard(e, withLink) {
+  const H = withLink === false ? "h1" : "h3"; // the event page's own title is the page heading
   return `
   <div class="event-card">
     <div class="event-date">
       <span class="event-date-badge">${statusPill(e.status)}</span>
-      <h4>${escapeHtml(e.title)}</h4>
-      <p class="event-meta">📅 ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
-      <p class="event-meta">📍 ${escapeHtml(e.location)}</p>
+      <${H}>${escapeHtml(e.title)}</${H}>
+      <p class="event-meta">${ico("calendar")} ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
+      <p class="event-meta">${ico("pin")} ${escapeHtml(e.location)}</p>
       ${e.description ? `<p class="event-desc">${escapeHtml(e.description)}</p>` : ""}
       ${withLink !== false ? `<a class="${e.openToPublic ? "btn btn-primary btn-sm" : "link small"}" href="#/event/${e.id}">${e.openToPublic ? "Join this event" : "View event"}</a>` : ""}
     </div>
@@ -990,7 +999,7 @@ function publicEventCard(e, withLink) {
 function renderAbout() {
   return `
   ${navBar("about")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section page-hero">
       <div class="wrap">
         <span class="eyebrow">About us</span>
@@ -1014,7 +1023,7 @@ function renderAbout() {
 function renderContact() {
   return `
   ${navBar("contact")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section page-hero">
       <div class="wrap">
         <span class="eyebrow">Get in touch</span>
@@ -1024,9 +1033,9 @@ function renderContact() {
     </section>
     <section class="section">
       <div class="wrap contact-grid">
-        <div class="contact-card"><div class="contact-icon">📍</div><h4>Location</h4><p>Calamba, Laguna, Philippines</p></div>
-        <div class="contact-card"><div class="contact-icon">✉️</div><h4>Email</h4><p>alicealzona.016@gmail.com</p></div>
-        <div class="contact-card"><div class="contact-icon">📱</div><h4>Phone / Messenger</h4><p>(+63917-303-7810)</p></div>
+        <div class="contact-card"><div class="contact-icon">${ico("pin")}</div><h4>Location</h4><p>Calamba, Laguna, Philippines</p></div>
+        <div class="contact-card"><div class="contact-icon">${ico("mail")}</div><h4>Email</h4><p>alicealzona.016@gmail.com</p></div>
+        <div class="contact-card"><div class="contact-icon">${ico("phone")}</div><h4>Phone / Messenger</h4><p>(+63917-303-7810)</p></div>
       </div>
     </section>
   </main>
@@ -1038,7 +1047,7 @@ function footer() {
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div class="brand">
-        <img src="${LOGO_SRC}" alt="GADs logo" class="brand-logo small" />
+        <img src="${LOGO_SRC}" alt="" class="brand-logo small" width="30" height="30" />
         <span class="brand-title small">Gentle Angels Down Syndrome of Calamba</span>
       </div>
       <div class="footer-links">
@@ -1055,7 +1064,7 @@ function footer() {
 function renderRegister() {
   return `
   ${navBar("register")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section">
       <div class="wrap wrap-narrow">
         <span class="eyebrow">Join GADs</span>
@@ -1063,17 +1072,17 @@ function renderRegister() {
         <p class="lead">Fill this in and choose a password now. Our team will review your registration, and once
         approved you can log in right away with the password you set below.</p>
         <form id="register-form" class="card form-card">
-          <label>Parent / Guardian full name *<input name="guardianName" required /></label>
-          <label>Name of family member with Down syndrome *<input name="memberName" required /></label>
-          <label>Relationship to member<input name="relationship" placeholder="e.g. Mother, Father, Sibling" /></label>
+          <label>Parent / Guardian full name *<input name="guardianName" required autocomplete="name" /></label>
+          <label>Name of family member with Down syndrome *<input name="memberName" required autocomplete="off" /></label>
+          <label>Relationship to member<input name="relationship" placeholder="e.g. Mother, Father, Sibling…" autocomplete="off" /></label>
           <div class="two-col">
-            <label>Email address *<input type="email" name="email" required /></label>
-            <label>Phone number *<input type="tel" name="phone" required /></label>
+            <label>Email address *<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
+            <label>Phone number *<input type="tel" name="phone" required autocomplete="tel" inputmode="tel" /></label>
           </div>
-          <label>Home address *<input name="address" required placeholder="House/Street, Barangay, City" /></label>
+          <label>Home address *<input name="address" required placeholder="House/Street, Barangay, City…" autocomplete="street-address" /></label>
           <div class="two-col">
-            <label>Create a password *<input type="password" name="password" minlength="6" required /></label>
-            <label>Confirm password *<input type="password" name="confirmPassword" minlength="6" required /></label>
+            <label>Create a password *<input type="password" name="password" minlength="6" required autocomplete="new-password" /></label>
+            <label>Confirm password *<input type="password" name="confirmPassword" minlength="6" required autocomplete="new-password" /></label>
           </div>
           <p class="fine-print">At least 6 characters. You'll use this to log in once you're approved.</p>
           <label>Anything you'd like us to know<textarea name="notes" rows="3"></textarea></label>
@@ -1089,10 +1098,10 @@ function renderRegister() {
 function renderRegisterSuccess() {
   return `
   ${navBar("register")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section center-section">
       <div class="wrap wrap-narrow center">
-        <div class="big-emoji">💛</div>
+        <div class="big-emoji">${ico("heart")}</div>
         <h1>Thank you!</h1>
         <p class="lead">Your registration is in. Our team will review it, and once you're approved you can log in
         to the member dashboard right away with the password you just created.</p>
@@ -1106,15 +1115,15 @@ function renderRegisterSuccess() {
 function renderLogin() {
   return `
   ${navBar("login")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section center-section">
       <div class="wrap wrap-narrow">
         <span class="eyebrow center">Members</span>
         <h1 class="center">Log in to your dashboard</h1>
         <p class="lead center">Use the email you registered with, and the password you set.</p>
         <form id="login-form" class="card form-card">
-          <label>Email address<input type="email" name="email" required /></label>
-          <label>Password<input type="password" name="password" required /></label>
+          <label>Email address<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
+          <label>Password<input type="password" name="password" required autocomplete="current-password" /></label>
           <button type="submit" class="btn btn-primary btn-lg full-width">Log in</button>
         </form>
         <p class="fine-print center"><button class="link small" id="forgot-btn" type="button">Forgot your password?</button></p>
@@ -1128,14 +1137,14 @@ function renderLogin() {
 function renderAdminLogin() {
   return `
   ${navBar("adminLogin")}
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section narrow-section center-section">
       <div class="wrap wrap-narrow">
         <span class="eyebrow center">Admin</span>
         <h1 class="center">Organizer login</h1>
         <form id="admin-login-form" class="card form-card">
-          <label>Admin email<input type="email" name="email" required /></label>
-          <label>Password<input type="password" name="password" required /></label>
+          <label>Admin email<input type="email" name="email" required autocomplete="email" spellcheck="false" /></label>
+          <label>Password<input type="password" name="password" required autocomplete="current-password" /></label>
           <button type="submit" class="btn btn-primary btn-lg full-width">Log in</button>
         </form>
       </div>
@@ -1159,18 +1168,18 @@ function renderMemberDashboard() {
     return `
     <div class="event-card dash-card">
       <div class="event-top">${statusPill(e.status)}</div>
-      <h4>${escapeHtml(e.title)}</h4>
-      <p class="event-meta">📅 ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
-      <p class="event-meta">📍 ${escapeHtml(e.location)}</p>
+      <h3>${escapeHtml(e.title)}</h3>
+      <p class="event-meta">${ico("calendar")} ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""}</p>
+      <p class="event-meta">${ico("pin")} ${escapeHtml(e.location)}</p>
       ${e.description ? `<p class="event-desc">${escapeHtml(e.description)}</p>` : ""}
       ${canRsvp ? `
         ${mine
           ? `<div class="rsvp-status rsvp-${mine.response}">
-               ${mine.response === "yes" ? "✅ You're going!" : "❎ Not attending"}
+               ${mine.response === "yes" ? `${ico("check")} You're going!` : `${ico("x")} Not attending`}
                <button class="link small" data-rsvp-open="${e.id}" data-rsvp-title="${escapeHtml(e.title)}">Change</button>
              </div>`
           : `<button class="btn btn-primary full-width" data-rsvp-open="${e.id}" data-rsvp-title="${escapeHtml(e.title)}">Will you join?</button>`}
-        <button class="link small ics-link" data-ics="${e.id}">📅 Add to Calendar</button>
+        <button class="link small ics-link" data-ics="${e.id}">${ico("calendar")} Add to Calendar</button>
         <a class="link small" href="#/event/${e.id}">Event link</a>
       ` : `<p class="fine-print">This event has ended.</p>`}
     </div>`;
@@ -1183,13 +1192,13 @@ function renderMemberDashboard() {
     <div class="next-up-banner">
       <span class="next-up-label">${nextUp.status === "ongoing" ? "Happening now" : "Next up"}</span>
       <h2>${escapeHtml(nextUp.title)}</h2>
-      <p class="next-up-meta">📅 ${fmtDate(nextUp.date)}${nextUp.time ? " · " + fmtTime(nextUp.time) : ""} &nbsp;·&nbsp; 📍 ${escapeHtml(nextUp.location)}</p>
+      <p class="next-up-meta">${ico("calendar")} ${fmtDate(nextUp.date)}${nextUp.time ? " · " + fmtTime(nextUp.time) : ""} &nbsp;·&nbsp; ${ico("pin")} ${escapeHtml(nextUp.location)}</p>
       <div class="next-up-actions">
         ${mine
-          ? `<span class="rsvp-status rsvp-${mine.response} inline">${mine.response === "yes" ? "✅ You're going!" : "❎ Not attending"}</span>
+          ? `<span class="rsvp-status rsvp-${mine.response} inline">${mine.response === "yes" ? `${ico("check")} You're going!` : `${ico("x")} Not attending`}</span>
              <button class="link small light" data-rsvp-open="${nextUp.id}" data-rsvp-title="${escapeHtml(nextUp.title)}">Change</button>`
           : `<button class="btn btn-primary" data-rsvp-open="${nextUp.id}" data-rsvp-title="${escapeHtml(nextUp.title)}">Will you join?</button>`}
-        <button class="btn btn-outline light" data-ics="${nextUp.id}">📅 Add to Calendar</button>
+        <button class="btn btn-outline light" data-ics="${nextUp.id}">${ico("calendar")} Add to Calendar</button>
       </div>
     </div>`;
   };
@@ -1202,7 +1211,7 @@ function renderMemberDashboard() {
       <div class="announcement-list">
         ${state.announcements.slice(0, 5).map(a => `
           <div class="announcement-card">
-            <h4>${escapeHtml(a.title)}</h4>
+            <h3>${escapeHtml(a.title)}</h3>
             <p>${escapeHtml(a.body)}</p>
           </div>`).join("")}
       </div>
@@ -1248,22 +1257,23 @@ function renderMemberDashboard() {
   return `
   <header class="site-header">
     <div class="wrap nav-inner">
-      <div class="brand" data-nav="home"><img src="${LOGO_SRC}" class="brand-logo" alt="GADs logo"/>
+      <a class="brand" href="#/home" data-nav="home" aria-label="Gentle Angels, Member Dashboard, go to home"><img src="${LOGO_SRC}" class="brand-logo" alt="" width="42" height="42"/>
         <div class="brand-text"><span class="brand-title">Gentle Angels</span><span class="brand-sub">Member Dashboard</span></div>
-      </div>
+      </a>
       <div class="nav-actions nav-actions-dash">
-        <span class="welcome-name">Hi, ${escapeHtml(m.guardianName.split(" ")[0])} 👋</span>
+        <span class="welcome-name">Hi, ${escapeHtml(m.guardianName.split(" ")[0])}</span>
         <button class="btn btn-ghost" data-logout="1">Log out</button>
       </div>
     </div>
   </header>
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section">
       <div class="wrap">
+        <h1 class="sr-only">Member dashboard</h1>
         ${nextUpBannerHTML()}
         ${announcementsHTML()}
         ${addressHTML()}
-        <h1>Upcoming events</h1>
+        <h2>Upcoming events</h2>
         ${groups.upcoming.length ? `<div class="event-grid">${groups.upcoming.map(card).join("")}</div>` : `<p class="empty">No upcoming events right now — check back soon.</p>`}
         ${groups.ongoing.length ? `<h2 class="section-sub">Happening now</h2><div class="event-grid">${groups.ongoing.map(card).join("")}</div>` : ""}
         ${groups.completed.length ? `<h2 class="section-sub">Past events</h2><div class="event-grid">${groups.completed.map(card).join("")}</div>` : ""}
@@ -1281,8 +1291,8 @@ function rsvpModal() {
   if (!state.modal) return "";
   return `
   <div class="modal-overlay" id="modal-overlay">
-    <div class="modal-card">
-      <h3>Will you join</h3>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">Will you join</h3>
       <p class="modal-event-title">${escapeHtml(state.modal.title)}?</p>
       <div class="modal-actions">
         <button class="btn btn-primary" data-rsvp-yes="${state.modal.eventId}">Yes, count me in</button>
@@ -1369,12 +1379,12 @@ function renderAdminDashboard() {
       <div id="event-form-anchor" class="card form-card event-form">
         <h3>${editing ? "Edit event" : "Create a new event"}</h3>
         <form id="event-form" data-key="${editing ? editing.id : "new"}">
-          <label>Title *<input name="title" required value="${editing ? escapeHtml(editing.title) : ""}" /></label>
+          <label>Title *<input name="title" required autocomplete="off" value="${editing ? escapeHtml(editing.title) : ""}" /></label>
           <div class="two-col">
             <label>Date *<input type="date" name="date" required value="${editing ? editing.date : ""}" /></label>
             <label>Time<input type="time" name="time" value="${editing ? (editing.time||"") : ""}" /></label>
           </div>
-          <label>Location *<input name="location" required value="${editing ? escapeHtml(editing.location) : ""}" /></label>
+          <label>Location *<input name="location" required autocomplete="off" value="${editing ? escapeHtml(editing.location) : ""}" /></label>
           <label>Description<textarea name="description" rows="3">${editing ? escapeHtml(editing.description||"") : ""}</textarea></label>
           <label class="check"><input type="checkbox" name="openToPublic" ${editing?.openToPublic ? "checked" : ""} /> <span>Open to the public (people without an account can join)</span></label>
           <div class="form-actions">
@@ -1396,10 +1406,10 @@ function renderAdminDashboard() {
           <div class="admin-event-info">
             <div class="event-top">${statusPill(e.status)}${e.openToPublic ? ` <span class="pill pill-ongoing">Public</span>` : ""}</div>
             <h4>${escapeHtml(e.title)}</h4>
-            <p class="event-meta">📅 ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""} &nbsp;·&nbsp; 📍 ${escapeHtml(e.location)}</p>
-            <p class="rsvp-tally">✅ ${c.yes} going &nbsp; ❎ ${c.no} not going</p>
+            <p class="event-meta">${ico("calendar")} ${fmtDate(e.date)}${e.time ? " · " + fmtTime(e.time) : ""} &nbsp;·&nbsp; ${ico("pin")} ${escapeHtml(e.location)}</p>
+            <p class="rsvp-tally">${ico("check")} ${c.yes} going &nbsp; ${ico("x")} ${c.no} not going</p>
             ${attendees.length ? `<p class="fine-print">Going: ${attendees.map(escapeHtml).join(", ")}</p>` : ""}
-            ${e.openToPublic || guests.length ? `<p class="rsvp-tally">👥 ${guestTotal} guest${guestTotal === 1 ? "" : "s"}</p>` : ""}
+            ${e.openToPublic || guests.length ? `<p class="rsvp-tally">${ico("users")} ${guestTotal} guest${guestTotal === 1 ? "" : "s"}</p>` : ""}
             ${guests.map(g => `<p class="fine-print">${escapeHtml(g.name)} · ${escapeHtml(g.phone)} · ${Number(g.partySize)} coming <button class="link small" data-delete-guest="${g.id}">Remove</button></p>`).join("")}
             <p><a class="link small" href="#/event/${e.id}">Event link (open, then copy the address to share)</a></p>
           </div>
@@ -1414,13 +1424,13 @@ function renderAdminDashboard() {
           </div>
           <div class="admin-event-photos">
             <label class="btn btn-outline btn-sm photo-upload-btn">
-              📷 Upload Photo
+              ${ico("camera")} Upload Photo
               <input type="file" accept="image/*" data-photo-upload="${e.id}" hidden />
             </label>
             ${eventPhotosFor(e.id).length ? `<div class="photo-thumb-row">
               ${eventPhotosFor(e.id).map(p => `
                 <div class="photo-thumb">
-                  <img src="${p.url}" alt="" />
+                  <img src="${p.url}" alt="" width="72" height="72" />
                   <button class="photo-thumb-remove" data-delete-photo="${p.id}" data-photo-path="${escapeHtml(p.storagePath)}">✕</button>
                 </div>`).join("")}
             </div>` : `<p class="fine-print">No photos yet — upload some to showcase this event.</p>`}
@@ -1435,7 +1445,7 @@ function renderAdminDashboard() {
       <div class="card form-card">
         <h3>Post a new announcement</h3>
         <form id="announcement-form">
-          <label>Title *<input name="title" required /></label>
+          <label>Title *<input name="title" required autocomplete="off" /></label>
           <label>Message *<textarea name="body" rows="3" required></textarea></label>
           <button type="submit" class="btn btn-primary">Post announcement</button>
         </form>
@@ -1457,13 +1467,13 @@ function renderAdminDashboard() {
   return `
   <header class="site-header">
     <div class="wrap nav-inner">
-      <div class="brand" data-nav="home"><img src="${LOGO_SRC}" class="brand-logo" alt="GADs logo"/>
+      <a class="brand" href="#/home" data-nav="home" aria-label="Gentle Angels, Admin Panel, go to home"><img src="${LOGO_SRC}" class="brand-logo" alt="" width="42" height="42"/>
         <div class="brand-text"><span class="brand-title">Gentle Angels</span><span class="brand-sub">Admin Panel</span></div>
-      </div>
+      </a>
       <div class="nav-actions nav-actions-dash"><button class="btn btn-ghost" data-logout="1">Log out</button></div>
     </div>
   </header>
-  <main>
+  <main id="main" tabindex="-1">
     <section class="section">
       <div class="wrap">
         <h1>Organizer dashboard</h1>
@@ -1541,7 +1551,7 @@ function render() {
     el.innerHTML = `<div class="boot"><div class="spinner"></div><p>Loading GADs…</p></div>`;
     return;
   }
-  let html = noticeBanner();
+  let html = `<a class="skip-link" href="#main" data-skip="1">Skip to main content</a>` + noticeBanner();
   switch (state.view) {
     case "event": html += renderEvent(); break;
     case "privacy": html += renderPrivacy(); break;
@@ -1566,47 +1576,32 @@ function render() {
 
 /* ---------------------------- motion ---------------------------- */
 
-// render() rebuilds the page on every live update, so animations must not
-// restart each time. Entrance animations use a negative delay to resume where
-// they were, and scroll reveals remember which elements already appeared.
-const REVEAL_SELECTOR = ".badge-card, .event-card, .gallery-item, .contact-card, .section-head, .section > .wrap > h2, .cta-inner, .form-card, .admin-event-row, .announcement-card, .next-up-banner, .two-col > div, .page-hero .wrap > *";
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let viewKey = null, viewStart = 0, revealed = new Set();
-const revealObserver = "IntersectionObserver" in window
-  ? new IntersectionObserver((entries) => {
-      entries.forEach(en => {
-        if (!en.isIntersecting) return;
-        en.target.classList.add("in");
-        revealed.add(en.target.dataset.rk);
-        revealObserver.unobserve(en.target);
-      });
-    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" })
-  : null;
+// render() rebuilds the page on every live update, so entrance animations use
+// a negative delay (--elapsed) to resume where they were instead of restarting.
+let viewKey = null, viewStart = 0;
 
 function afterRender(root) {
   const key = state.view + "/" + (state.eventId || "");
-  if (key !== viewKey) { viewKey = key; viewStart = performance.now(); revealed = new Set(); }
+  if (key !== viewKey) { viewKey = key; viewStart = performance.now(); }
   root.style.setProperty("--elapsed", ((performance.now() - viewStart) / 1000).toFixed(3) + "s");
-
-  root.querySelectorAll(REVEAL_SELECTOR).forEach((node, i) => {
-    node.dataset.rk = key + "#" + i;
-    const sibling = [...node.parentElement.children].indexOf(node);
-    node.style.setProperty("--i", Math.min(sibling, 8));
-    node.classList.add("reveal");
-    if (reduceMotion || !revealObserver || revealed.has(node.dataset.rk)) node.classList.add("in");
-    else revealObserver.observe(node);
-  });
   showHeroSlide(heroSlideIndex);
+  // Move keyboard focus into the RSVP dialog when it opens.
+  if (state.modal && !document.activeElement?.closest(".modal-card")) {
+    root.querySelector(".modal-card [data-rsvp-yes]")?.focus({ preventScroll: true });
+  }
 }
 
 window.addEventListener("scroll", () => {
   document.body.classList.toggle("scrolled", window.scrollY > 12);
-  const max = document.documentElement.scrollHeight - window.innerHeight;
-  const bar = document.getElementById("progress");
-  if (bar) bar.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
 }, { passive: true });
 
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && state.modal) closeModal();
+  if (ev.key === "Escape" && state.mobileNavOpen) { state.mobileNavOpen = false; render(); }
+});
+
 document.addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-skip]")) { ev.preventDefault(); document.getElementById("main")?.focus(); return; }
   const mobileToggle = ev.target.closest("[data-mobile-toggle]");
   if (mobileToggle) { state.mobileNavOpen = !state.mobileNavOpen; render(); return; }
 
@@ -1762,9 +1757,11 @@ function showHeroSlide(i) {
   if (dots[heroSlideIndex]) dots[heroSlideIndex].classList.add("active");
 }
 
-setInterval(() => showHeroSlide(heroSlideIndex + 1), 3500);
+const slideshowMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+setInterval(() => { if (!heroPaused && !slideshowMotion.matches) showHeroSlide(heroSlideIndex + 1); }, 3500);
 
 document.addEventListener("click", (ev) => {
   const dot = ev.target.closest("[data-dot]");
   if (dot) showHeroSlide(parseInt(dot.getAttribute("data-dot"), 10));
+  if (ev.target.closest("[data-hero-pause]")) { heroPaused = !heroPaused; render(); document.querySelector("[data-hero-pause]")?.focus({ preventScroll: true }); }
 });
